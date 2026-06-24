@@ -1,0 +1,81 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "Medical Voice Multimodal Agentic RAG"
+    api_prefix: str = "/api/v1"
+    chat_model: str = "gpt-4.1"
+    llm_provider: str = "openai"
+    vision_model: str = "gpt-4.1"
+    vision_provider: str = "openai"
+    stt_model: str = "gpt-4o-transcribe"
+    stt_provider: str = "openai"
+    translation_model: str = "gpt-4.1"
+    translation_provider: str = "openai"
+    default_stt_language: str = "vi"
+    openai_api_key: str = ""
+    openai_base_url: str = ""
+    azure_openai_endpoint: str = ""
+    azure_openai_api_key: str = ""
+    azure_openai_api_version: str = "2025-01-01-preview"
+    azure_openai_chat_deployment: str = ""
+    azure_openai_vision_deployment: str = ""
+    azure_openai_embedding_deployment: str = ""
+    deepgram_api_key: str = ""
+    deepgram_model: str = "nova-3"
+    assemblyai_api_key: str = ""
+    assemblyai_speech_model: str = "universal"
+    azure_speech_key: str = ""
+    azure_speech_region: str = ""
+    azure_speech_endpoint: str = ""
+    deepl_api_key: str = ""
+    deepl_api_url: str = "https://api-free.deepl.com/v2/translate"
+    google_translate_api_key: str = ""
+    azure_translator_key: str = ""
+    azure_translator_region: str = ""
+    azure_translator_endpoint: str = "https://api.cognitive.microsofttranslator.com"
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-opus-4-8"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-pro"
+    mistral_api_key: str = ""
+    mistral_model: str = "mistral-large-latest"
+    cohere_api_key: str = ""
+    cohere_embedding_model: str = "embed-multilingual-v3.0"
+    voyage_api_key: str = ""
+    voyage_embedding_model: str = "voyage-3-large"
+    google_embedding_model: str = "models/text-embedding-004"
+    mistral_embedding_model: str = "mistral-embed"
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    retrieval_backend: str = "qdrant_hybrid"
+    require_api_services: bool = True
+    embedding_provider: str = "openai"
+    openai_embedding_model: str = "text-embedding-3-large"
+    dense_weight: float = 0.65
+    sparse_weight: float = 0.35
+    retrieval_score_threshold: float = 0.15
+    vector_store_path: str = "./storage/faiss"
+    qdrant_db_path: str = "./storage/qdrant"
+    qdrant_url: str = ""
+    qdrant_api_key: str = ""
+    qdrant_collection: str = "medical_child_chunks"
+    sparse_vector_name: str = "sparse"
+    document_store_path: str = "./storage/documents"
+    cache_store_path: str = "./storage/cache/semantic_cache.json"
+    audit_log_path: str = "./storage/audit/audit.jsonl"
+    admin_token: str = "admin123"
+    max_tool_calls: int = 8
+    max_iterations: int = 10
+    use_llm_tool_calling: bool = True
+    use_llm_grounding_verifier: bool = True
+    use_nli_grounding_verifier: bool = False
+    nli_model: str = "MoritzLaurer/deberta-v3-base-zeroshot-v1.1-all-33"
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Báo cáo tiến độ tuần 10-12</title>
+  <link rel="stylesheet" href="report-style.css">
+</head>
+<body>
+  <section class="slide">
+    <div class="content cover">
+      <div>
+        <div class="kicker">Báo cáo tiến độ dự án</div>
+        <h1>Tuần 10-12: Tích hợp hệ thống và kiểm thử bước đầu</h1>
+        <div class="subtitle">Giai đoạn này tập trung ghép ASR với RAG chatbot, kiểm thử các kịch bản y tế cơ bản và chuẩn bị demo.</div>
+        <div class="meta">
+          <div><span>Sinh viên:</span> Trần Đức Mạnh - 202225739</div>
+          <div><span>Lớp:</span> VN-03</div>
+          <div><span>GVHD:</span> Nguyễn Linh Giang</div>
+          <div><span>Thời gian:</span> 27/04/2026 - 17/05/2026</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Nội dung chính</h3>
+        <ul>
+          <li>Kết nối workflow audio → transcript → chatbot answer.</li>
+          <li>Thử nghiệm với một số nhóm câu hỏi và audio mẫu.</li>
+          <li>Ghi nhận lỗi ASR để chuẩn bị fine-tune và kiểm tra chất lượng knowledge base RAG.</li>
+          <li>Ghi nhận lỗi, latency và các phần cần tối ưu trước giai đoạn hoàn thiện.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Project Progress Report</span><span>1</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Nội dung báo cáo</h2>
+      <div class="agenda">
+        <div class="agenda-item"><span class="agenda-num">01</span>Đã làm được những gì</div>
+        <div class="agenda-item"><span class="agenda-num">02</span>Luồng tích hợp</div>
+        <div class="agenda-item"><span class="agenda-num">03</span>Kiểm thử bước đầu</div>
+        <div class="agenda-item"><span class="agenda-num">04</span>Kết quả ghi nhận</div>
+        <div class="agenda-item"><span class="agenda-num">05</span>Vấn đề gặp phải</div>
+        <div class="agenda-item"><span class="agenda-num">06</span>Dự định làm thêm</div>
+      </div>
+    </div>
+    <div class="footer"><span>Weeks 10-12</span><span>2</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Đã làm được những gì</h2>
+      <table class="status-table">
+        <tr><th>Công việc</th><th>Chi tiết đã thực hiện</th><th>Kết quả</th></tr>
+        <tr>
+          <td>Tích hợp ASR - RAG</td>
+          <td>Kết nối transcript_normalized từ ASR thành input cho endpoint ask của chatbot.</td>
+          <td>Có workflow end-to-end bản đầu để demo.</td>
+        </tr>
+        <tr>
+          <td>Xử lý trạng thái UI</td>
+          <td>Tách các bước uploading, transcribing, retrieving và generating để người dùng biết hệ thống đang làm gì.</td>
+          <td>Giao diện dễ theo dõi hơn khi nhiều service chạy nối tiếp.</td>
+        </tr>
+        <tr>
+          <td>Chuẩn bị kiểm thử</td>
+          <td>Tạo nhóm test cho audio ngắn, audio nhiễu nhẹ, câu hỏi văn bản và hội thoại nhiều lượt.</td>
+          <td>Có bộ test case ban đầu để đánh giá.</td>
+        </tr>
+        <tr>
+          <td>Ghi log đánh giá</td>
+          <td>Ghi nhận transcript, nguồn trả về, lỗi thuật ngữ, lỗi retrieval và thời gian xử lý từng bước.</td>
+          <td>Có cơ sở để tối ưu ASR, RAG và chuẩn bị fine-tune.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Completed Work</span><span>3</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Luồng tích hợp hiện tại</h2>
+      <div class="flow">
+        <div class="step"><strong>Audio</strong>Người dùng tải file audio hoặc nhập trực tiếp câu hỏi.</div>
+        <div class="step"><strong>ASR</strong>Backend trả transcript_raw và transcript_normalized.</div>
+        <div class="step"><strong>Confirm</strong>Người dùng có thể xem/sửa transcript trước khi hỏi.</div>
+        <div class="step"><strong>RAG</strong>Hệ thống rewrite query, retrieve nguồn, rerank và tạo context.</div>
+        <div class="step"><strong>Answer</strong>Frontend hiển thị câu trả lời, nguồn, transcript và feedback.</div>
+      </div>
+      <table class="status-table">
+        <tr><th>Điểm tích hợp</th><th>Trạng thái hiện tại</th><th>Việc còn cần làm</th></tr>
+        <tr><td>ASR → Frontend</td><td>Hiển thị được transcript và warning.</td><td>Làm thông báo lỗi dễ hiểu hơn.</td></tr>
+        <tr><td>Frontend → Chat API</td><td>Gửi được transcript/câu hỏi sang chatbot.</td><td>Đồng bộ conversation_id ổn định hơn.</td></tr>
+        <tr><td>Chat API → Retrieval</td><td>Trả answer và source list.</td><td>Lọc nguồn trùng và tinh chỉnh threshold.</td></tr>
+      </table>
+    </div>
+    <div class="footer"><span>Integrated Workflow</span><span>4</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Kiểm thử bước đầu</h3>
+        <ul>
+          <li>Audio ngắn, rõ tiếng: kiểm tra transcript và câu trả lời.</li>
+          <li>Audio có nhiễu nhẹ: kiểm tra hệ thống có warning và transcript còn dùng được hay không.</li>
+          <li>Câu hỏi văn bản: kiểm tra retrieval và nguồn trả về.</li>
+          <li>Câu hỏi tiếp nối: kiểm tra khả năng dùng lịch sử hội thoại.</li>
+          <li>File lỗi: kiểm tra validation và thông báo lỗi trên UI.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Chỉ số đang ghi nhận</h3>
+        <ul>
+          <li>ASR: WER, CER, lỗi thuật ngữ và thời gian transcribe.</li>
+          <li>ASR fine-tune: theo dõi nhóm lỗi trước/sau augment để chọn dữ liệu huấn luyện.</li>
+          <li>Retrieval: Recall@3, Recall@5, MRR và độ liên quan nguồn.</li>
+          <li>Generation: câu trả lời có bám nguồn hay không, có trả lời vượt phạm vi hay không.</li>
+          <li>System: tổng latency end-to-end và tỷ lệ lỗi request.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Testing</span><span>5</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-3">
+      <div class="panel small">
+        <h3>Kết quả ASR</h3>
+        <ul>
+          <li>Audio rõ tiếng cho transcript đủ dùng để hỏi tiếp.</li>
+          <li>Lỗi hay gặp: sai dấu, sai tên thuốc/triệu chứng ít gặp, nhầm đơn vị đo.</li>
+          <li>Cần bổ sung từ điển thuật ngữ y tế và tập audio đã augment để fine-tune tốt hơn.</li>
+        </ul>
+      </div>
+      <div class="panel small">
+        <h3>Kết quả RAG</h3>
+        <ul>
+          <li>Hybrid retrieval tốt hơn khi câu hỏi có thuật ngữ cụ thể.</li>
+          <li>Reranker giảm bớt nguồn nhiễu trong top kết quả.</li>
+          <li>Cần tinh chỉnh chunk size và threshold theo tài liệu y tế đã xác nhận.</li>
+        </ul>
+      </div>
+      <div class="panel small">
+        <h3>Kết quả UI</h3>
+        <ul>
+          <li>Workflow audio - transcript - ask khá rõ ràng.</li>
+          <li>Panel nguồn giúp kiểm tra lại câu trả lời nhanh hơn.</li>
+          <li>Cần làm loading mượt hơn vì nhiều bước xử lý nối tiếp.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Current Results</span><span>6</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Chuẩn bị fine-tune ASR</h3>
+        <ul>
+          <li>Từ log test, nhóm lỗi ASR được chia thành sai dấu, sai thuật ngữ, sai số đo và transcript thiếu từ.</li>
+          <li>Dữ liệu fine-tune cần ưu tiên các câu chứa triệu chứng, tên bệnh, tên thuốc và đơn vị đo.</li>
+          <li>Augment audio dùng mức vừa phải để không làm lệch giọng nói gốc: noise nhẹ, speed perturbation, volume shift.</li>
+          <li>So sánh mô hình trước/sau fine-tune bằng WER, CER và entity F1 trên tập test giữ nguyên.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Củng cố base RAG y tế</h3>
+        <ul>
+          <li>Rà lại source list để loại tài liệu không rõ nguồn hoặc nội dung quá chung.</li>
+          <li>Ưu tiên tài liệu có tổ chức phát hành, ngày cập nhật và phạm vi khuyến nghị rõ ràng.</li>
+          <li>Tạo bộ câu hỏi đánh giá từ từng tài liệu để kiểm tra retrieval có lấy đúng nguồn hay không.</li>
+          <li>Gắn metadata publisher/update_date để sau này lọc hoặc ưu tiên nguồn mới hơn.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>AI Module Improvement</span><span>7</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Công việc chi tiết theo tuần</h2>
+      <table class="status-table">
+        <tr><th>Tuần</th><th>Việc đã làm</th><th>Kết quả thu được</th></tr>
+        <tr>
+          <td>Tuần 10</td>
+          <td>Kết nối transcript_normalized từ ASR vào endpoint ask của chatbot.</td>
+          <td>Workflow audio - transcript - answer chạy được ở mức demo.</td>
+        </tr>
+        <tr>
+          <td>Tuần 11</td>
+          <td>Chuẩn bị nhóm test case cho audio, văn bản, hội thoại tiếp nối, file lỗi và câu hỏi gắn với tài liệu y tế đã xác nhận.</td>
+          <td>Có bộ kiểm thử ban đầu để ghi nhận lỗi ASR, retrieval và UI.</td>
+        </tr>
+        <tr>
+          <td>Tuần 12</td>
+          <td>Ghi log latency, kiểm tra nguồn trả về và tổng hợp các lỗi cần tối ưu.</td>
+          <td>Có danh sách việc cần sửa trước giai đoạn hoàn thiện báo cáo và demo.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Weekly Details</span><span>8</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Log và chỉ số đang lưu</h3>
+        <ul>
+          <li>Thời gian xử lý từng bước: upload, transcribe, retrieve, rerank, generate.</li>
+          <li>Transcript gốc, transcript chuẩn hóa và câu hỏi thực tế gửi sang chatbot.</li>
+          <li>Danh sách nguồn được retrieval trả về trước và sau rerank.</li>
+          <li>Metadata nguồn gồm tài liệu, tổ chức phát hành, trang/mục và ngày cập nhật nếu có.</li>
+          <li>Loại lỗi: file lỗi, transcript rỗng, không đủ nguồn, timeout hoặc lỗi mô hình.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Nhận xét sau tích hợp</h3>
+        <ul>
+          <li>Luồng tích hợp hoạt động rõ hơn khi UI tách trạng thái theo từng bước.</li>
+          <li>Chất lượng câu trả lời phụ thuộc nhiều vào transcript và nguồn retrieval.</li>
+          <li>Panel nguồn giúp phát hiện nhanh khi chatbot lấy sai hoặc thiếu tài liệu.</li>
+          <li>Phần cần ưu tiên tiếp theo là tối ưu latency và fallback cho trường hợp nguồn yếu.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Logs / Observations</span><span>9</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Vấn đề gặp phải</h3>
+        <ul>
+          <li>Latency tăng vì ASR, retrieval, reranker và LLM chạy nối tiếp.</li>
+          <li>Khi transcript sai thuật ngữ, retrieval có thể lấy nhầm nguồn.</li>
+          <li>Một số câu hỏi y tế quá rộng làm câu trả lời dài và khó tập trung.</li>
+          <li>Nếu tài liệu chưa đủ bao phủ, chatbot cần từ chối hoặc trả lời hạn chế thay vì suy đoán.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Dự định làm thêm sau tuần 12</h3>
+        <ul>
+          <li>Mở rộng bộ audio test và bộ câu hỏi theo từng nhóm chủ đề y tế.</li>
+          <li>Hoàn thiện manifest fine-tune ASR và chạy thử fine-tune/LoRA nếu dữ liệu đủ sạch.</li>
+          <li>Tối ưu retrieval threshold, chunk size, reranker và prompt trả lời.</li>
+          <li>Thêm cơ chế fallback khi transcript confidence thấp hoặc retrieval không đủ nguồn.</li>
+          <li>Rà lại knowledge base để chỉ giữ các nguồn y tế có thể kiểm chứng.</li>
+          <li>Hoàn thiện Docker/config, tài liệu chạy demo và bảng đánh giá trong báo cáo tốt nghiệp.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Issues / Next Work</span><span>10</span></div>
+  </section>
+</body>
+</html>

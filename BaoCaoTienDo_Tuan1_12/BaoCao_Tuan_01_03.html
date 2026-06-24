@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Báo cáo tiến độ tuần 1-3</title>
+  <link rel="stylesheet" href="report-style.css">
+</head>
+<body>
+  <section class="slide">
+    <div class="content cover">
+      <div>
+        <div class="kicker">Báo cáo tiến độ dự án</div>
+        <h1>Tuần 1-3: Khởi động dự án và xác định hướng triển khai</h1>
+        <div class="subtitle">Dự án: Xây dựng hệ thống nhận diện giọng nói và chatbot đa phương thức trong lĩnh vực Y tế.</div>
+        <div class="meta">
+          <div><span>Sinh viên:</span> Trần Đức Mạnh - 202225739</div>
+          <div><span>Lớp:</span> VN-03</div>
+          <div><span>GVHD:</span> Nguyễn Linh Giang</div>
+          <div><span>Thời gian:</span> 23/02/2026 - 15/03/2026</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Nội dung chính</h3>
+        <ul>
+          <li>Làm rõ bài toán, nhóm người dùng và phạm vi sản phẩm.</li>
+          <li>Chia hệ thống thành các phần: ASR, chatbot RAG, giao diện web và lưu trữ.</li>
+          <li>Xác định hướng xây dựng module AI: fine-tune ASR, chuẩn bị dữ liệu và knowledge base y tế.</li>
+          <li>Lập danh sách công việc cần làm cho các tuần tiếp theo.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Project Progress Report</span><span>1</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Nội dung báo cáo</h2>
+      <div class="agenda">
+        <div class="agenda-item"><span class="agenda-num">01</span>Đã làm được những gì</div>
+        <div class="agenda-item"><span class="agenda-num">02</span>Phạm vi hệ thống</div>
+        <div class="agenda-item"><span class="agenda-num">03</span>Hướng kỹ thuật ban đầu</div>
+        <div class="agenda-item"><span class="agenda-num">04</span>Kết quả hiện tại</div>
+        <div class="agenda-item"><span class="agenda-num">05</span>Vấn đề gặp phải</div>
+        <div class="agenda-item"><span class="agenda-num">06</span>Dự định làm thêm</div>
+      </div>
+    </div>
+    <div class="footer"><span>Weeks 1-3</span><span>2</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Đã làm được những gì</h2>
+      <table class="status-table">
+        <tr><th>Công việc</th><th>Chi tiết đã thực hiện</th><th>Kết quả</th></tr>
+        <tr>
+          <td>Đọc yêu cầu đồ án</td>
+          <td>Tách các yêu cầu trong phiếu giao nhiệm vụ thành nhóm chức năng: nhận diện giọng nói, chatbot, giao diện demo, lưu lịch sử.</td>
+          <td>Xác định được phạm vi MVP và những phần chưa ưu tiên ở giai đoạn đầu.</td>
+        </tr>
+        <tr>
+          <td>Phân tích người dùng</td>
+          <td>Xem xét các tình huống bệnh nhân/người nhà hỏi thông tin y tế bằng giọng nói hoặc văn bản.</td>
+          <td>Có danh sách use case ban đầu cho workflow hỏi đáp.</td>
+        </tr>
+        <tr>
+          <td>Chia module hệ thống</td>
+          <td>Tách hệ thống thành ASR service, RAG service, web frontend, database và vector store.</td>
+          <td>Có sơ đồ xử lý dữ liệu mức tổng quan.</td>
+        </tr>
+        <tr>
+          <td>Lập backlog</td>
+          <td>Sắp xếp công việc theo thứ tự: ASR trước, RAG tiếp theo, sau đó tích hợp end-to-end.</td>
+          <td>Có kế hoạch làm việc cho tuần 4-12.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Completed Work</span><span>3</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Phạm vi đã chốt</h3>
+        <ul>
+          <li>Người dùng tải file audio hoặc nhập câu hỏi dạng văn bản.</li>
+          <li>Audio được chuyển thành transcript tiếng Việt trước khi đưa sang chatbot.</li>
+          <li>Chatbot trả lời dựa trên tài liệu y tế và hiển thị nguồn liên quan.</li>
+          <li>Hệ thống lưu hội thoại, transcript, câu trả lời và phản hồi của người dùng.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Phạm vi tạm thời chưa làm</h3>
+        <ul>
+          <li>Chưa triển khai chẩn đoán bệnh tự động.</li>
+          <li>Chưa xử lý ảnh y tế ở giai đoạn đầu vì cần ổn định luồng audio và RAG trước.</li>
+          <li>Chưa làm hệ thống phân quyền phức tạp, chỉ chuẩn bị cấu trúc để mở rộng sau.</li>
+          <li>Chưa đánh giá trên bộ dữ liệu lớn do cần chuẩn bị thêm audio và tài liệu.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>System Scope</span><span>4</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-3">
+      <div class="panel small">
+        <h3>ASR</h3>
+        <ul>
+          <li>Dự kiến dùng mô hình Whisper-family/PhoWhisper để chuyển giọng nói tiếng Việt thành văn bản.</li>
+          <li>Luồng xử lý gồm validate file, chuẩn hóa audio, transcribe và hậu xử lý transcript.</li>
+          <li>Định hướng fine-tune ASR trên audio tiếng Việt miền y tế sau khi có đủ cặp audio-transcript.</li>
+          <li>Các lỗi cần chú ý: sai dấu, nhầm thuật ngữ y tế, audio nhiễu hoặc quá ngắn.</li>
+        </ul>
+      </div>
+      <div class="panel small">
+        <h3>RAG chatbot</h3>
+        <ul>
+          <li>Tài liệu y tế sẽ được chia thành chunk, tạo embedding và lưu trong vector store.</li>
+          <li>Dự kiến kết hợp dense search với BM25 để xử lý cả câu hỏi ngữ nghĩa và từ khóa chuyên môn.</li>
+          <li>Knowledge base chỉ dùng tài liệu có nguồn xác nhận như hướng dẫn y tế, tài liệu bệnh viện hoặc nguồn chính thống.</li>
+          <li>Câu trả lời cần có nguồn để dễ kiểm tra lại.</li>
+        </ul>
+      </div>
+      <div class="panel small">
+        <h3>Web/backend</h3>
+        <ul>
+          <li>Frontend dùng ReactJS để làm giao diện upload audio và chat.</li>
+          <li>Backend dùng FastAPI để tách endpoint transcribe, ask và conversation history.</li>
+          <li>PostgreSQL lưu dữ liệu hội thoại; vector store lưu embedding tài liệu.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Technical Direction</span><span>5</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Kết quả hiện tại</h3>
+        <ul>
+          <li>Đã xác định workflow chính: audio → transcript → query → retrieval → answer.</li>
+          <li>Đã có danh sách module và dữ liệu vào/ra của từng module.</li>
+          <li>Đã xác định các chỉ số cần đo: WER/CER cho ASR, Recall@k/MRR cho retrieval, latency cho hệ thống.</li>
+          <li>Đã có danh sách edge case cần test sớm: file lỗi, transcript rỗng, không tìm thấy nguồn phù hợp.</li>
+          <li>Đã xác định cần tạo bộ dữ liệu nhỏ có nhãn để đo riêng ASR gốc trước khi fine-tune.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Vấn đề gặp phải</h3>
+        <ul>
+          <li>Dữ liệu y tế cần chọn lọc nguồn đáng tin cậy, không thể dùng nội dung quá chung chung.</li>
+          <li>Audio tiếng Việt có thể sai dấu hoặc sai thuật ngữ, ảnh hưởng trực tiếp tới truy vấn RAG.</li>
+          <li>Cần cân bằng giữa độ chính xác mô hình và tốc độ phản hồi để demo không quá chậm.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Current Result / Issues</span><span>6</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Định hướng module AI</h3>
+        <ul>
+          <li>ASR: bắt đầu bằng mô hình pretrained, sau đó fine-tune nếu bộ audio y tế đủ chất lượng.</li>
+          <li>Dataset ASR cần gồm audio, transcript chuẩn, độ dài, giọng vùng miền và nhãn thuật ngữ y tế.</li>
+          <li>RAG: ưu tiên xây dựng knowledge base từ nguồn y tế có thể kiểm chứng thay vì dữ liệu web không rõ nguồn.</li>
+          <li>LLM chỉ dùng để tổng hợp câu trả lời dựa trên context đã retrieval, không tự suy đoán ngoài tài liệu.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Kế hoạch dữ liệu AI</h3>
+        <ul>
+          <li>Thu thập audio mẫu cho các câu hỏi y tế ngắn, câu hỏi có thuật ngữ và câu hỏi tự nhiên.</li>
+          <li>Chuẩn hóa transcript theo một quy tắc chung để dùng cho fine-tune và đánh giá.</li>
+          <li>Tìm nguồn tài liệu y tế chính thống: WHO, Bộ Y tế, bệnh viện, hướng dẫn chăm sóc sức khỏe đã công bố.</li>
+          <li>Tạo bảng theo dõi nguồn tài liệu gồm tên tài liệu, tổ chức phát hành, ngày cập nhật và phạm vi sử dụng.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>AI Module Direction</span><span>7</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Công việc chi tiết theo tuần</h2>
+      <table class="status-table">
+        <tr><th>Tuần</th><th>Việc đã làm</th><th>Kết quả thu được</th></tr>
+        <tr>
+          <td>Tuần 1</td>
+          <td>Đọc phiếu giao nhiệm vụ, tách yêu cầu sản phẩm thành các nhóm chức năng và xác định người dùng chính.</td>
+          <td>Danh sách use case: hỏi bằng audio, hỏi bằng văn bản, xem transcript, xem nguồn, lưu lịch sử.</td>
+        </tr>
+        <tr>
+          <td>Tuần 2</td>
+          <td>Phân tích luồng ASR và các bước cần có trước/sau khi gọi mô hình nhận diện giọng nói.</td>
+          <td>Danh sách các trường hợp cần xử lý: file sai định dạng, audio quá ngắn, transcript rỗng, sai thuật ngữ.</td>
+        </tr>
+        <tr>
+          <td>Tuần 3</td>
+          <td>Thiết kế sơ bộ luồng RAG và cách hệ thống trả lời dựa trên tài liệu thay vì trả lời tự do.</td>
+          <td>Sơ đồ workflow audio - transcript - retrieval - answer và backlog triển khai tuần 4-12.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Weekly Details</span><span>8</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Artefact đã có</h3>
+        <ul>
+          <li>Danh sách module chính và trách nhiệm của từng module.</li>
+          <li>Sơ đồ dữ liệu đầu vào/đầu ra giữa ASR service, RAG service và frontend.</li>
+          <li>Danh sách dữ liệu cần chuẩn bị: audio mẫu, transcript chuẩn, tài liệu y tế, câu hỏi kiểm thử, thuật ngữ y tế.</li>
+          <li>Bộ tiêu chí kiểm tra sơ bộ cho từng module trước khi tích hợp.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Quyết định kỹ thuật ban đầu</h3>
+        <ul>
+          <li>Tách ASR thành service riêng để dễ thay model và đo lỗi độc lập.</li>
+          <li>RAG phải trả kèm nguồn để kiểm tra lại câu trả lời.</li>
+          <li>Frontend cần cho phép xem transcript trước khi gửi sang chatbot.</li>
+          <li>Database cần lưu cả transcript gốc và transcript đã chuẩn hóa để phân tích lỗi sau này.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Artifacts / Decisions</span><span>9</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Dự định làm thêm tuần 4-6</h3>
+        <ul>
+          <li>Thiết kế API cho endpoint transcribe, ask và lấy lịch sử hội thoại.</li>
+          <li>Dựng prototype ASR: upload audio, kiểm tra file, chạy transcribe và trả transcript.</li>
+          <li>Thiết kế format dataset fine-tune ASR gồm audio_path, transcript, duration, speaker_note và medical_terms.</li>
+          <li>Tạo giao diện web cơ bản để nhập audio và xem transcript.</li>
+          <li>Thiết kế database schema cho conversation, message và feedback.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Ưu tiên kỹ thuật</h3>
+        <ul>
+          <li>Làm ASR service chạy độc lập trước để dễ debug.</li>
+          <li>Trả cả transcript gốc và transcript sau chuẩn hóa để so sánh lỗi.</li>
+          <li>Ghi log thời gian xử lý để biết bottleneck nằm ở upload, inference hay hậu xử lý.</li>
+          <li>Chuẩn bị sẵn cấu trúc request/response để tích hợp chatbot ở giai đoạn sau.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Next Work</span><span>10</span></div>
+  </section>
+</body>
+</html>

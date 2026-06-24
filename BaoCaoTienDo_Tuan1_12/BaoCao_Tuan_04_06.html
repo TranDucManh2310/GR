@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Báo cáo tiến độ tuần 4-6</title>
+  <link rel="stylesheet" href="report-style.css">
+</head>
+<body>
+  <section class="slide">
+    <div class="content cover">
+      <div>
+        <div class="kicker">Báo cáo tiến độ dự án</div>
+        <h1>Tuần 4-6: Xây dựng prototype ASR và khung backend</h1>
+        <div class="subtitle">Giai đoạn này tập trung vào phần nhận diện giọng nói, thiết kế API và chuẩn bị nền để tích hợp chatbot.</div>
+        <div class="meta">
+          <div><span>Sinh viên:</span> Trần Đức Mạnh - 202225739</div>
+          <div><span>Lớp:</span> VN-03</div>
+          <div><span>GVHD:</span> Nguyễn Linh Giang</div>
+          <div><span>Thời gian:</span> 16/03/2026 - 05/04/2026</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Nội dung chính</h3>
+        <ul>
+          <li>Dựng luồng upload audio và trả transcript.</li>
+          <li>Chuẩn bị dữ liệu cho fine-tune ASR và thiết kế hướng augment audio.</li>
+          <li>Thiết kế response để frontend và chatbot có thể dùng chung.</li>
+          <li>Tạo schema ban đầu cho hội thoại, message và feedback.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Project Progress Report</span><span>1</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Nội dung báo cáo</h2>
+      <div class="agenda">
+        <div class="agenda-item"><span class="agenda-num">01</span>Đã làm được những gì</div>
+        <div class="agenda-item"><span class="agenda-num">02</span>ASR pipeline</div>
+        <div class="agenda-item"><span class="agenda-num">03</span>API và dữ liệu</div>
+        <div class="agenda-item"><span class="agenda-num">04</span>Giao diện thử nghiệm</div>
+        <div class="agenda-item"><span class="agenda-num">05</span>Vấn đề gặp phải</div>
+        <div class="agenda-item"><span class="agenda-num">06</span>Dự định làm thêm</div>
+      </div>
+    </div>
+    <div class="footer"><span>Weeks 4-6</span><span>2</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Đã làm được những gì</h2>
+      <table class="status-table">
+        <tr><th>Công việc</th><th>Chi tiết đã thực hiện</th><th>Kết quả</th></tr>
+        <tr>
+          <td>Backend ASR</td>
+          <td>Tạo luồng nhận file audio, kiểm tra định dạng, giới hạn dung lượng và gọi hàm transcribe.</td>
+          <td>API thử nghiệm có thể nhận audio ngắn và trả transcript.</td>
+        </tr>
+        <tr>
+          <td>Tiền xử lý audio</td>
+          <td>Chuẩn hóa audio về mono, sample rate thống nhất và chuẩn bị hướng chia đoạn audio dài.</td>
+          <td>Giảm lỗi đầu vào trước khi đưa vào mô hình ASR.</td>
+        </tr>
+        <tr>
+          <td>Chuẩn hóa transcript</td>
+          <td>Tách transcript gốc và transcript đã chuẩn hóa để dễ so sánh lỗi.</td>
+          <td>Transcript sau xử lý có thể dùng làm query cho chatbot.</td>
+        </tr>
+        <tr>
+          <td>Khung UI</td>
+          <td>Tạo màn hình upload audio, hiển thị trạng thái xử lý và kết quả transcript.</td>
+          <td>Có giao diện kiểm tra workflow audio.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Completed Work</span><span>3</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>ASR pipeline đang triển khai</h2>
+      <div class="flow">
+        <div class="step"><strong>Validate</strong>Kiểm tra extension, MIME type, dung lượng và audio rỗng.</div>
+        <div class="step"><strong>Preprocess</strong>Chuẩn hóa mono, sample rate, thời lượng và format audio.</div>
+        <div class="step"><strong>Transcribe</strong>Chạy mô hình ASR để tạo transcript gốc.</div>
+        <div class="step"><strong>Normalize</strong>Sửa khoảng trắng, dấu câu, số đo và thuật ngữ phổ biến.</div>
+        <div class="step"><strong>Return</strong>Trả transcript, warning, thời gian xử lý và mã lỗi nếu có.</div>
+      </div>
+      <table class="status-table">
+        <tr><th>Trường dữ liệu trả về</th><th>Lý do cần có</th></tr>
+        <tr><td>transcript_raw</td><td>Giữ kết quả gốc để kiểm tra lỗi nhận diện.</td></tr>
+        <tr><td>transcript_normalized</td><td>Dùng làm query mặc định cho chatbot.</td></tr>
+        <tr><td>processing_time</td><td>Theo dõi độ trễ của từng lần transcribe.</td></tr>
+        <tr><td>warnings</td><td>Báo audio quá ngắn, nhiễu hoặc transcript không đủ tin cậy.</td></tr>
+      </table>
+    </div>
+    <div class="footer"><span>ASR Pipeline</span><span>4</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-3">
+      <div class="panel small">
+        <h3>API đã thiết kế</h3>
+        <ul>
+          <li>POST /transcribe: nhận audio, trả transcript và metadata.</li>
+          <li>POST /ask: nhận câu hỏi hoặc transcript để gửi sang chatbot.</li>
+          <li>GET /conversations: lấy lịch sử hội thoại theo phiên.</li>
+        </ul>
+      </div>
+      <div class="panel small">
+        <h3>Database</h3>
+        <ul>
+          <li>conversation: lưu phiên làm việc.</li>
+          <li>message: lưu role, nội dung, transcript và nguồn.</li>
+          <li>feedback: lưu đánh giá câu trả lời để phân tích sau.</li>
+        </ul>
+      </div>
+      <div class="panel small">
+        <h3>Frontend</h3>
+        <ul>
+          <li>Hiển thị trạng thái uploading và transcribing.</li>
+          <li>Cho phép xem transcript trước khi gửi câu hỏi.</li>
+          <li>Chuẩn bị vùng chat và panel nguồn cho giai đoạn RAG.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>API / Data / UI</span><span>5</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Vấn đề gặp phải</h3>
+        <ul>
+          <li>Audio quá ngắn hoặc ít âm thanh khiến transcript rỗng, cần trả warning thay vì coi là lỗi hệ thống.</li>
+          <li>Transcript tiếng Việt có thể sai dấu, làm thay đổi nghĩa của thuật ngữ y tế.</li>
+          <li>Model ASR chạy chậm hơn dự kiến với audio dài, cần chia đoạn và ghi log thời gian xử lý.</li>
+          <li>Frontend cần phân biệt rõ lỗi file, lỗi mô hình và lỗi kết nối backend.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Cách xử lý đã thêm</h3>
+        <ul>
+          <li>Thêm validation file trước khi gọi mô hình.</li>
+          <li>Trả response có cấu trúc gồm status, warning và error_code.</li>
+          <li>Tách transcript gốc và transcript chuẩn hóa để không mất dữ liệu kiểm tra.</li>
+          <li>Ghi processing_time để phục vụ tối ưu sau này.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Issues / Handling</span><span>6</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Công việc chi tiết theo tuần</h2>
+      <table class="status-table">
+        <tr><th>Tuần</th><th>Việc đã làm</th><th>Kết quả thu được</th></tr>
+        <tr>
+          <td>Tuần 4</td>
+          <td>Thiết kế API contract cho transcribe và chuẩn hóa response lỗi.</td>
+          <td>Định nghĩa các trường transcript_raw, transcript_normalized, warnings, processing_time, error_code.</td>
+        </tr>
+        <tr>
+          <td>Tuần 5</td>
+          <td>Dựng luồng nhận file audio, validate đầu vào và tiền xử lý audio.</td>
+          <td>API có thể phát hiện file sai định dạng, file quá lớn, audio quá ngắn và trả lỗi rõ ràng.</td>
+        </tr>
+        <tr>
+          <td>Tuần 6</td>
+          <td>Kết nối prototype ASR với giao diện upload audio và vùng hiển thị transcript.</td>
+          <td>Người dùng có thể tải audio, xem trạng thái transcribing và nhận transcript trên giao diện.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Weekly Details</span><span>7</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Chi tiết kỹ thuật đã thêm</h3>
+        <ul>
+          <li>Response của ASR không chỉ trả text mà kèm metadata để phục vụ debug.</li>
+          <li>Thiết kế warning riêng cho trường hợp audio không đủ dữ liệu thay vì trả lỗi 500.</li>
+          <li>Chuẩn bị cơ chế chia đoạn audio dài để tránh vượt ngữ cảnh xử lý của mô hình.</li>
+          <li>Tách hàm normalize transcript để sau này bổ sung từ điển thuật ngữ y tế.</li>
+          <li>Thiết kế manifest dữ liệu fine-tune gồm đường dẫn audio, transcript chuẩn, duration và nhãn thuật ngữ.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Kết quả kiểm tra bước đầu</h3>
+        <ul>
+          <li>Audio rõ và ngắn có thể tạo transcript đủ dùng cho bước hỏi đáp.</li>
+          <li>Audio quá ngắn hoặc không có tiếng nói được đưa vào nhóm warning.</li>
+          <li>Frontend đã nhận được error_code để hiển thị thông báo đúng loại lỗi.</li>
+          <li>Cần bổ sung thêm audio có nhiễu và giọng nói tự nhiên để kiểm tra ổn định hơn.</li>
+          <li>Cần tách tập train/validation/test trước khi augment để tránh rò rỉ dữ liệu khi đánh giá.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Technical Notes</span><span>8</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Chuẩn bị fine-tune ASR</h3>
+        <ul>
+          <li>Chọn hướng fine-tune từ mô hình pretrained thay vì huấn luyện ASR từ đầu.</li>
+          <li>Chuẩn bị format manifest: audio_path, transcript, duration, sampling_rate, speaker_note, medical_terms.</li>
+          <li>Transcript chuẩn cần thống nhất cách viết số, đơn vị đo, tên thuốc, tên bệnh và dấu câu.</li>
+          <li>Đánh giá baseline trước khi fine-tune để biết mô hình gốc sai nhiều ở nhóm lỗi nào.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Augment dataset dự kiến</h3>
+        <ul>
+          <li>Thêm nhiễu nền nhẹ để mô phỏng môi trường phòng khám hoặc phòng chờ.</li>
+          <li>Speed perturbation ở mức nhỏ để mô phỏng người nói nhanh/chậm.</li>
+          <li>Thay đổi volume và resampling để tăng độ bền với thiết bị ghi âm khác nhau.</li>
+          <li>Không augment transcript validation/test để kết quả đánh giá còn khách quan.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>ASR Fine-tune Data</span><span>9</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Dự định làm thêm tuần 7-9</h3>
+        <ul>
+          <li>Xây dựng pipeline nạp tài liệu y tế đã xác nhận: đọc file, làm sạch nội dung, chia chunk và gắn metadata.</li>
+          <li>Tạo embedding và lưu vào vector store để truy xuất theo câu hỏi.</li>
+          <li>Triển khai retrieval kết hợp vector search, BM25 và reranker.</li>
+          <li>Tạo endpoint hỏi đáp chatbot và kết nối với transcript từ ASR.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Phần kỹ thuật cần chú ý</h3>
+        <ul>
+          <li>Thiết kế chunk sao cho vừa đủ ngữ cảnh nhưng không quá dài.</li>
+          <li>Gắn metadata nguồn để UI hiển thị được tài liệu/trang/mục liên quan.</li>
+          <li>Thêm query rewriting vì transcript từ giọng nói thường không rõ cấu trúc.</li>
+          <li>Chuẩn bị câu hỏi test từ chính bộ tài liệu y tế đã chọn để đánh giá retrieval ngay từ đầu.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Next Work</span><span>10</span></div>
+  </section>
+</body>
+</html>

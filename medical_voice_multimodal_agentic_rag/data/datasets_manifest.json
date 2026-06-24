@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "datasets": [
+    {
+      "id": "pubmedqa",
+      "name": "PubMedQA",
+      "task": ["agentic_rag", "biomedical_qa", "grounded_reasoning"],
+      "access": "auto_download",
+      "url": "https://codeload.github.com/pubmedqa/pubmedqa/zip/refs/heads/master",
+      "archive": "pubmedqa-master.zip",
+      "target_dir": "pubmedqa",
+      "license_note": "MIT repository; verify dataset usage terms before publication.",
+      "priority": 1
+    },
+    {
+      "id": "medqa",
+      "name": "MedQA",
+      "task": ["agentic_rag", "medical_reasoning", "qa_eval"],
+      "access": "auto_download",
+      "url": "https://codeload.github.com/jind11/MedQA/zip/refs/heads/master",
+      "archive": "medqa-master.zip",
+      "target_dir": "medqa",
+      "license_note": "Repository data/code; verify original dataset terms.",
+      "priority": 2
+    },
+    {
+      "id": "medmcqa_code",
+      "name": "MedMCQA repository",
+      "task": ["agentic_rag", "medical_mcqa", "qa_eval"],
+      "access": "auto_download",
+      "url": "https://codeload.github.com/MedMCQA/MedMCQA/zip/refs/heads/main",
+      "archive": "medmcqa-main.zip",
+      "target_dir": "medmcqa",
+      "license_note": "MIT repository; full data is linked from Google Drive in the repository README.",
+      "priority": 3
+    },
+    {
+      "id": "multimed_code",
+      "name": "MultiMed / VietMed repository",
+      "task": ["stt", "medical_asr", "speech_summarization", "spoken_ner"],
+      "access": "auto_download_code_only",
+      "url": "https://codeload.github.com/leduckhai/MultiMed/zip/refs/heads/master",
+      "archive": "multimed-master.zip",
+      "target_dir": "multimed",
+      "license_note": "Repository includes code and dataset access pointers; full audio may be large and should be downloaded selectively.",
+      "priority": 4
+    },
+    {
+      "id": "medmcqa_full_data",
+      "name": "MedMCQA full data",
+      "task": ["medical_mcqa", "qa_eval"],
+      "access": "manual_google_drive",
+      "url": "https://drive.google.com/uc?export=download&id=15VkJdq5eyWIkfb_aoD3oS8i4tScbHYky",
+      "target_dir": "medmcqa_full",
+      "license_note": "Google Drive download can require confirmation; use browser if scripted download fails.",
+      "priority": 5
+    },
+    {
+      "id": "bioasq",
+      "name": "BioASQ",
+      "task": ["agentic_rag", "biomedical_ir", "qa_eval", "summarization"],
+      "access": "registration_required",
+      "url": "https://bioasq.org/",
+      "target_dir": "bioasq",
+      "license_note": "Register in the BioASQ participants area to access challenge data.",
+      "priority": 6
+    },
+    {
+      "id": "mimic_iv",
+      "name": "MIMIC-IV",
+      "task": ["clinical_rag", "ehr", "clinical_notes"],
+      "access": "credentialed_physionet",
+      "url": "https://physionet.org/content/mimiciv/3.1/",
+      "target_dir": "mimic_iv",
+      "license_note": "Requires PhysioNet credentialed access and data use agreement.",
+      "priority": 7
+    },
+    {
+      "id": "mimic_cxr",
+      "name": "MIMIC-CXR",
+      "task": ["multimodal_rag", "radiology", "image_report_grounding"],
+      "access": "credentialed_physionet",
+      "url": "https://physionet.org/content/mimic-cxr/2.1.0/",
+      "target_dir": "mimic_cxr",
+      "license_note": "Requires PhysioNet credentialed access and data use agreement.",
+      "priority": 8
+    },
+    {
+      "id": "vindr_cxr",
+      "name": "VinDr-CXR",
+      "task": ["multimodal_rag", "radiology", "vision_eval"],
+      "access": "credentialed_physionet",
+      "url": "https://physionet.org/content/vindr-cxr/1.0.0/",
+      "target_dir": "vindr_cxr",
+      "license_note": "Requires PhysioNet credentialed access.",
+      "priority": 9
+    },
+    {
+      "id": "slake",
+      "name": "SLAKE",
+      "task": ["multimodal_rag", "medical_vqa"],
+      "access": "manual_download",
+      "url": "https://www.med-vqa.com/slake/",
+      "target_dir": "slake",
+      "license_note": "Download links are hosted by dataset authors; verify terms.",
+      "priority": 10
+    }
+  ]
+}

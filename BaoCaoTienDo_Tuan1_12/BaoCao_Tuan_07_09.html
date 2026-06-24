@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Báo cáo tiến độ tuần 7-9</title>
+  <link rel="stylesheet" href="report-style.css">
+</head>
+<body>
+  <section class="slide">
+    <div class="content cover">
+      <div>
+        <div class="kicker">Báo cáo tiến độ dự án</div>
+        <h1>Tuần 7-9: Xây dựng RAG chatbot và kho tri thức</h1>
+        <div class="subtitle">Giai đoạn này tập trung vào pipeline tài liệu y tế, truy xuất thông tin và chatbot trả lời có nguồn.</div>
+        <div class="meta">
+          <div><span>Sinh viên:</span> Trần Đức Mạnh - 202225739</div>
+          <div><span>Lớp:</span> VN-03</div>
+          <div><span>GVHD:</span> Nguyễn Linh Giang</div>
+          <div><span>Thời gian:</span> 06/04/2026 - 26/04/2026</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Nội dung chính</h3>
+        <ul>
+          <li>Tìm và xử lý tài liệu y tế có nguồn xác nhận để đưa vào hệ thống truy xuất.</li>
+          <li>Triển khai hướng hybrid retrieval: vector search, BM25 và reranker.</li>
+          <li>Tiếp tục chuẩn bị dữ liệu fine-tune ASR và tập câu hỏi đánh giá.</li>
+          <li>Tạo workflow chatbot có lưu lịch sử và trả danh sách nguồn.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Project Progress Report</span><span>1</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Nội dung báo cáo</h2>
+      <div class="agenda">
+        <div class="agenda-item"><span class="agenda-num">01</span>Đã làm được những gì</div>
+        <div class="agenda-item"><span class="agenda-num">02</span>Pipeline tài liệu</div>
+        <div class="agenda-item"><span class="agenda-num">03</span>Retrieval pipeline</div>
+        <div class="agenda-item"><span class="agenda-num">04</span>Chatbot workflow</div>
+        <div class="agenda-item"><span class="agenda-num">05</span>Vấn đề gặp phải</div>
+        <div class="agenda-item"><span class="agenda-num">06</span>Dự định làm thêm</div>
+      </div>
+    </div>
+    <div class="footer"><span>Weeks 7-9</span><span>2</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Đã làm được những gì</h2>
+      <table class="status-table">
+        <tr><th>Công việc</th><th>Chi tiết đã thực hiện</th><th>Kết quả</th></tr>
+        <tr>
+          <td>Nạp tài liệu</td>
+          <td>Chọn tài liệu y tế từ nguồn có tổ chức phát hành rõ, chuẩn hóa nội dung, giữ tiêu đề/mục/trang và loại bớt phần nhiễu.</td>
+          <td>Có pipeline ingest tài liệu bản đầu và bảng metadata nguồn.</td>
+        </tr>
+        <tr>
+          <td>Chia chunk</td>
+          <td>Thử hướng chia theo heading kết hợp chunk nhỏ để vừa giữ ngữ cảnh vừa tăng độ chính xác khi tìm kiếm.</td>
+          <td>Chọn hướng parent-child chunking cho MVP.</td>
+        </tr>
+        <tr>
+          <td>Tạo index</td>
+          <td>Tạo embedding cho chunk và lưu kèm metadata tài liệu/trang/mục.</td>
+          <td>Có index thử nghiệm để query.</td>
+        </tr>
+        <tr>
+          <td>Chat API</td>
+          <td>Thiết kế luồng nhận câu hỏi, truy xuất nguồn, sinh câu trả lời và lưu lịch sử hội thoại.</td>
+          <td>Chat API thử nghiệm trả answer và source list.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Completed Work</span><span>3</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Pipeline tài liệu</h3>
+        <ul>
+          <li>Tài liệu được chuẩn hóa về dạng text/markdown để xử lý ổn định hơn.</li>
+          <li>Phần tiêu đề, mục và số trang được giữ lại để làm metadata nguồn.</li>
+          <li>Nguồn tài liệu được ghi nhận theo tổ chức phát hành, ngày cập nhật và phạm vi nội dung.</li>
+          <li>Parent chunk giữ ngữ cảnh lớn, child chunk dùng để tìm kiếm chính xác hơn.</li>
+          <li>Metadata gồm tên tài liệu, trang, heading, loại nội dung và id của parent chunk.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Lý do chọn cách chia này</h3>
+        <ul>
+          <li>Nếu chunk quá ngắn, chatbot thiếu ngữ cảnh khi trả lời.</li>
+          <li>Nếu chunk quá dài, kết quả tìm kiếm dễ bị nhiễu và tốn context.</li>
+          <li>Parent-child chunking giúp tìm bằng đoạn nhỏ nhưng trả lời bằng ngữ cảnh rộng hơn.</li>
+          <li>Cách này phù hợp với tài liệu y tế có nhiều mục giải thích dài.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Document Pipeline</span><span>4</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Dữ liệu y tế cho RAG</h3>
+        <ul>
+          <li>Ưu tiên nguồn chính thống: Bộ Y tế, WHO, bệnh viện, tài liệu hướng dẫn chăm sóc sức khỏe đã công bố.</li>
+          <li>Không đưa nội dung diễn đàn hoặc bài viết không rõ tác giả vào knowledge base.</li>
+          <li>Mỗi tài liệu được lưu kèm source_name, publisher, publish_date/update_date, URL hoặc file gốc.</li>
+          <li>Phân loại tài liệu theo nhóm: triệu chứng, bệnh thường gặp, thuốc, xử trí ban đầu, khi cần đi khám.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Kiểm soát chất lượng dữ liệu</h3>
+        <ul>
+          <li>Loại phần quảng cáo, thông tin liên hệ, footer/header lặp lại trước khi chunking.</li>
+          <li>Kiểm tra trùng lặp nội dung giữa các tài liệu để tránh retrieval trả nhiều nguồn giống nhau.</li>
+          <li>Gắn tag mức độ tin cậy để ưu tiên nguồn chính thống khi nhiều đoạn cùng liên quan.</li>
+          <li>Tạo câu hỏi kiểm thử trực tiếp từ từng nhóm tài liệu để đo Recall@k.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Verified Medical Data</span><span>5</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Retrieval pipeline</h2>
+      <div class="flow">
+        <div class="step"><strong>Query rewrite</strong>Làm rõ câu hỏi, nhất là câu hỏi đến từ transcript giọng nói.</div>
+        <div class="step"><strong>Dense search</strong>Tìm chunk theo độ tương đồng ngữ nghĩa.</div>
+        <div class="step"><strong>BM25</strong>Bắt các từ khóa như tên bệnh, triệu chứng, thuốc, đơn vị đo.</div>
+        <div class="step"><strong>Rerank</strong>Sắp xếp lại top kết quả theo mức phù hợp với câu hỏi.</div>
+        <div class="step"><strong>Context pack</strong>Loại trùng lặp, lấy parent context và giới hạn số token.</div>
+      </div>
+      <table class="status-table">
+        <tr><th>Thành phần</th><th>Vai trò trong hệ thống</th></tr>
+        <tr><td>Dense vector</td><td>Tốt cho câu hỏi diễn đạt tự nhiên, không trùng từ khóa với tài liệu.</td></tr>
+        <tr><td>BM25</td><td>Tốt khi câu hỏi có thuật ngữ cụ thể, tên bệnh hoặc tên thuốc.</td></tr>
+        <tr><td>Reranker</td><td>Giảm nguồn nhiễu trước khi đưa context cho mô hình sinh câu trả lời.</td></tr>
+      </table>
+    </div>
+    <div class="footer"><span>Retrieval Pipeline</span><span>6</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Chatbot workflow</h3>
+        <ul>
+          <li>Nhận câu hỏi từ người dùng hoặc transcript đã chuẩn hóa.</li>
+          <li>Lưu conversation_id để xử lý câu hỏi tiếp nối.</li>
+          <li>Viết lại câu hỏi nếu câu quá ngắn, thiếu chủ ngữ hoặc có nhiều ý.</li>
+          <li>Truy xuất tài liệu, đóng gói context và sinh câu trả lời.</li>
+          <li>Trả kèm source list để frontend hiển thị tài liệu liên quan.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Vấn đề gặp phải</h3>
+        <ul>
+          <li>Tài liệu có nhiều đoạn gần giống nhau nên retrieval dễ lấy nguồn trùng.</li>
+          <li>Một số câu hỏi quá chung làm hệ thống lấy nhiều nguồn không thật sự tập trung.</li>
+          <li>Transcript ASR sai thuật ngữ làm BM25 tìm lệch kết quả.</li>
+          <li>Cần giới hạn context để tránh câu trả lời quá dài hoặc lẫn nhiều chủ đề.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Chatbot / Issues</span><span>7</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <h2>Công việc chi tiết theo tuần</h2>
+      <table class="status-table">
+        <tr><th>Tuần</th><th>Việc đã làm</th><th>Kết quả thu được</th></tr>
+        <tr>
+          <td>Tuần 7</td>
+          <td>Tìm nguồn tài liệu y tế có tổ chức phát hành rõ, xây dựng bước nạp tài liệu và giữ metadata tài liệu/trang/mục.</td>
+          <td>Pipeline ingest có thể tạo danh sách chunk kèm metadata nguồn đã xác nhận.</td>
+        </tr>
+        <tr>
+          <td>Tuần 8</td>
+          <td>Tạo embedding cho chunk, thử truy vấn bằng dense search kết hợp BM25 và kiểm tra nguồn trả về.</td>
+          <td>Retriever trả được danh sách nguồn liên quan, nhưng còn nguồn trùng và nhiễu.</td>
+        </tr>
+        <tr>
+          <td>Tuần 9</td>
+          <td>Thêm reranker, source list và bước đóng gói context trước khi sinh câu trả lời.</td>
+          <td>Chat API có thể trả answer kèm danh sách nguồn để frontend hiển thị.</td>
+        </tr>
+      </table>
+    </div>
+    <div class="footer"><span>Weekly Details</span><span>8</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Chi tiết lưu trữ và metadata</h3>
+        <ul>
+          <li>Mỗi child chunk lưu parent_id để lấy lại ngữ cảnh rộng khi sinh câu trả lời.</li>
+          <li>Metadata gồm document_id, title, page, heading, chunk_type và parent_id.</li>
+          <li>Source list trả về frontend dùng metadata để hiển thị tài liệu và vị trí tương ứng.</li>
+          <li>Thiết kế này giúp debug khi câu trả lời dùng nhầm nguồn hoặc thiếu nguồn.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Các điểm đang tinh chỉnh</h3>
+        <ul>
+          <li>Chunk size và overlap để cân bằng giữa độ chính xác retrieval và độ dài context.</li>
+          <li>Số lượng top-k trước và sau rerank để không làm latency tăng quá nhiều.</li>
+          <li>Rule loại nguồn trùng theo parent_id, heading và nội dung gần giống nhau.</li>
+          <li>Prompt yêu cầu chatbot chỉ trả lời theo nguồn đã truy xuất.</li>
+          <li>Danh sách câu hỏi đánh giá được tạo từ tài liệu thật để kiểm tra retrieval có lấy đúng nguồn hay không.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Storage / Tuning</span><span>9</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="content grid-2">
+      <div class="panel">
+        <h3>Dự định làm thêm tuần 10-12</h3>
+        <ul>
+          <li>Tích hợp luồng end-to-end: audio → transcript → RAG answer.</li>
+          <li>Chuẩn bị bộ câu hỏi test y tế theo nhóm triệu chứng, thuốc, hướng xử trí và câu hỏi tiếp nối.</li>
+          <li>Đo thử WER/CER cho ASR, entity F1 cho thuật ngữ y tế và Recall@k/MRR cho retrieval.</li>
+          <li>Hoàn thiện UI hiển thị answer, source list, transcript và trạng thái xử lý.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Phần kỹ thuật cần tối ưu</h3>
+        <ul>
+          <li>Tinh chỉnh chunk size và overlap dựa trên kết quả truy xuất thực tế.</li>
+          <li>Thêm rule lọc nguồn trùng lặp theo parent_id và tiêu đề mục.</li>
+          <li>Thiết kế fallback khi retrieval không đủ nguồn đáng tin cậy.</li>
+          <li>Tiếp tục augment audio và chuẩn bị tập fine-tune ASR sau khi baseline đủ rõ.</li>
+          <li>Tối ưu latency vì ASR, retrieval, reranker và LLM chạy nối tiếp.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer"><span>Next Work</span><span>10</span></div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.env
+storage/
+data/raw/
+data/processed/
+data/indexes/
+*.log
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+build/
