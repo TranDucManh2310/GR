@@ -250,11 +250,55 @@ Giao diện được tổ chức theo các workspace. Trang Speech tập trung v
 
 Thiết kế responsive được xử lý bằng Tailwind CSS. Trên desktop, bố cục nhiều cột giúp người dùng quan sát đồng thời hội thoại và bằng chứng. Trên mobile, các khối được xếp dọc, nút bấm có chiều rộng phù hợp và danh sách nguồn có vùng cuộn riêng để tránh vỡ layout.
 
+\subsection{Thiết kế dữ liệu trao đổi}
+
+Hệ thống không sử dụng một cơ sở dữ liệu quan hệ lớn trong phạm vi prototype, nhưng vẫn có các cấu trúc dữ liệu quan trọng cần được thiết kế rõ ràng. Dữ liệu trao đổi giữa frontend và backend được chuẩn hóa bằng schema. Đối với STT, response cần giữ cả transcript gốc, transcript chuẩn hóa và danh sách thực thể lâm sàng. Đối với RAG, response cần chứa câu trả lời, citations, safety, grounding và trace. Đối với tài liệu, mỗi nguồn cần có tên, loại nguồn, trạng thái indexed và metadata về session nếu là tài liệu tạm.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{4.0cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Đối tượng dữ liệu} & \textbf{Trường chính} & \textbf{Ý nghĩa thiết kế} \\
+\midrule
+TranscriptionResponse & \texttt{text}, \texttt{normalized\_text}, \texttt{clinical\_entities}, \texttt{warnings} & Cho phép người dùng kiểm tra transcript gốc, transcript đã chuẩn hóa và các cảnh báo từ pipeline STT. \\
+ChatRequest & \texttt{message}, \texttt{conversation\_id}, \texttt{source\_filter}, \texttt{locale} & Giữ ngữ cảnh hội thoại, bộ lọc nguồn và ngôn ngữ trả lời cho Agentic RAG. \\
+ChatResponse & \texttt{answer}, \texttt{citations}, \texttt{safety}, \texttt{grounding}, \texttt{trace} & Trả về câu trả lời có bằng chứng, trạng thái an toàn và quá trình agent hoạt động. \\
+DocumentSource & \texttt{id}, \texttt{name}, \texttt{source\_type}, \texttt{indexed} & Hiển thị nguồn tri thức trong giao diện và hỗ trợ chọn document filter. \\
+Session metadata & \texttt{session\_id}, \texttt{temporary\_session\_document} & Phân biệt tài liệu tạm với nguồn tri thức lâu dài để có thể xóa khi kết thúc phiên. \\
+\bottomrule
+\end{tabularx}
+\caption{Các cấu trúc dữ liệu chính của hệ thống}
+\label{table:data-structures}
+\end{table}
+
 \section{Xây dựng ứng dụng}
 
 Backend được xây dựng bằng Python, FastAPI và Pydantic. Các endpoint chính gồm health check, status, STT transcribe, chat, multimodal chat, document ingest, admin upload, session document ingest và session end. Retrieval service hỗ trợ parent-child lexical index cho môi trường local và hướng tới Qdrant hybrid retrieval trong production. Agent graph gồm các node safety triage, summarize history, rewrite query, orchestrator, tools, aggregate answers, generate answer, verify grounding và finalize.
 
 Frontend được xây dựng bằng React, TypeScript, Vite, React Router, Tailwind CSS và lucide-react. Ứng dụng có các route chính gồm Home, Speech, Agentic RAG và Documents. Frontend gửi \texttt{conversation\_id} theo mỗi câu hỏi để backend quản lý bộ nhớ hội thoại và tài liệu tạm.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{2.1cm}p{4.8cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Method} & \textbf{Endpoint} & \textbf{Chức năng} \\
+\midrule
+GET & \texttt{/api/v1/health} & Kiểm tra backend, số lượng tài liệu trong chỉ mục và trạng thái retrieval. \\
+POST & \texttt{/api/v1/stt/transcribe} & Nhận file âm thanh, chạy STT y tế và trả về transcript có chuẩn hóa. \\
+POST & \texttt{/api/v1/chat} & Gửi câu hỏi vào Agentic RAG, trả về câu trả lời, citations, grounding và trace. \\
+GET & \texttt{/api/v1/documents} & Lấy danh sách nguồn tài liệu đang có trong hệ thống. \\
+POST & \texttt{/api/v1/session/documents/ingest} & Upload tài liệu tạm trong một session và lập chỉ mục với metadata. \\
+POST & \texttt{/api/v1/session/end} & Xóa tài liệu tạm theo session và reset memory hội thoại. \\
+POST & \texttt{/api/v1/upload\_pdf} & Upload tài liệu lâu dài cho quản trị viên bằng admin token. \\
+\bottomrule
+\end{tabularx}
+\caption{Các endpoint chính được sử dụng bởi frontend}
+\label{table:api-endpoints}
+\end{table}
 
 \begin{table}[H]
 \centering
@@ -383,8 +427,35 @@ Các nhóm kiểm thử chính gồm kiểm thử STT, kiểm thử RAG, kiểm 
 
 Trong quá trình phát triển, hệ thống đã được kiểm tra build frontend bằng \texttt{npm run build}, kiểm tra compile backend bằng \texttt{python -m compileall app}, kiểm tra health endpoint và kiểm tra luồng session document ingest. Kết quả kiểm thử thủ công cho thấy tài liệu tạm xuất hiện trong danh sách nguồn sau khi upload và được xóa sau khi gọi endpoint kết thúc session.
 
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{1.5cm}p{3.4cm}Y p{2.5cm}}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Mã} & \textbf{Kịch bản kiểm thử} & \textbf{Kết quả mong đợi} & \textbf{Nhóm chức năng} \\
+\midrule
+TC01 & Upload audio hợp lệ và transcribe & Hệ thống trả về transcript, normalized text, entities và warnings nếu có. & STT \\
+TC02 & Gửi transcript sang RAG & Nội dung transcript xuất hiện trong ô câu hỏi của trang Agentic RAG. & STT-RAG \\
+TC03 & Hỏi câu hỏi bình thường trên tài liệu & Agent trả lời có citations, evidence status và trace. & RAG \\
+TC04 & Hỏi câu chứa dấu hiệu cấp cứu & Hệ thống ưu tiên safety response và không sinh hướng dẫn điều trị tùy tiện. & Safety \\
+TC05 & Upload tài liệu tạm theo session & Tài liệu xuất hiện trong source filter với nhãn session và có thể truy xuất. & Session document \\
+TC06 & End Session sau khi upload tài liệu tạm & Tài liệu tạm bị xóa khỏi danh sách nguồn và không còn trong chỉ mục. & Privacy \\
+TC07 & Admin upload sai token & Backend trả về unauthorized và không ingest tài liệu. & Admin \\
+TC08 & Build frontend & Lệnh build hoàn tất không có lỗi TypeScript/Vite. & Frontend \\
+\bottomrule
+\end{tabularx}
+\caption{Ma trận kiểm thử chức năng chính}
+\label{table:test-matrix}
+\end{table}
+
 \section{Triển khai}
 
 Hệ thống có thể chạy local bằng hai tiến trình: backend FastAPI trên cổng 8090 và frontend Vite trên cổng 5174. Ngoài ra, dự án có cấu hình Dockerfile cho backend, Dockerfile cho frontend và docker-compose để triển khai dạng container. Trong môi trường production, các biến môi trường như API key của mô hình ngôn ngữ, cấu hình STT provider, embedding provider và Qdrant cần được khai báo rõ ràng. Với thành phần PhoWhisper fine-tune y tế, môi trường triển khai nên có GPU hoặc cơ chế batch inference phù hợp nếu cần xử lý âm thanh dài hoặc nhiều người dùng đồng thời.
+
+\section{Kết chương}
+\label{section:4.7}
+
+Chương 4 đã trình bày chi tiết thiết kế và triển khai hệ thống, từ kiến trúc tổng thể, pipeline STT, pipeline Agentic RAG, vòng đời tài liệu tạm, thiết kế dữ liệu đến kiểm thử và triển khai. Các diagram và bảng trong chương cho thấy hệ thống được tổ chức theo hướng module hóa, trong đó mỗi thành phần có trách nhiệm rõ ràng và có thể thay thế khi cần. Chương này cũng xác định cách đánh giá STT bằng các chỉ số tổng thể và chỉ số chuyên biệt cho miền y tế. Từ phần thiết kế và triển khai này, Chương 5 sẽ tập trung phân tích các giải pháp và đóng góp nổi bật nhất của đồ án.
 
 \end{document}

@@ -3,16 +3,93 @@
 
 \section{Kết luận}
 
-Đồ án đã xây dựng một hệ thống y tế hỗ trợ chuyển đổi giọng nói, truy xuất tài liệu lâm sàng, rà soát bằng chứng và theo dõi agent. Hệ thống tách rõ các module Speech-to-Text, Agentic RAG, quản lý tài liệu và giao diện người dùng. Phần STT sử dụng định hướng PhoWhisper fine-tune trong miền y tế nhằm cải thiện nhận dạng thuật ngữ chuyên ngành tiếng Việt, đồng thời bổ sung thiết kế so sánh baseline, mô hình sau fine-tune và mô hình fine-tune kết hợp shallow fusion. Phần RAG sử dụng workflow agentic để kiểm tra an toàn, viết lại truy vấn, truy xuất child chunks, lấy parent context, tổng hợp câu trả lời và trả về citations. Phần giao diện đã hỗ trợ cả desktop và mobile, đồng thời cho phép người dùng upload tài liệu tạm trong phiên và xóa khi kết thúc phiên.
+Đồ án đã xây dựng một hệ thống y tế hỗ trợ chuyển đổi giọng nói y tế, truy xuất tài liệu lâm sàng, rà soát bằng chứng và theo dõi agent. Hệ thống được thiết kế theo hướng tách rõ các khối chức năng: Speech-to-Text, quản lý tài liệu, Agentic RAG, kiểm chứng bằng chứng, quan sát agent trace và giao diện người dùng. Cách tách này giúp hệ thống dễ mở rộng, dễ kiểm thử và phù hợp hơn với bài toán y tế, nơi transcript, tài liệu tham chiếu và lập luận của mô hình cần được quản lý có kiểm soát.
 
-So với một chatbot thông thường, hệ thống có ưu điểm là đặt bằng chứng và an toàn y tế ở trung tâm. Câu trả lời được gắn với nguồn trích dẫn, trạng thái grounding và trace. So với một hệ thống STT độc lập, hệ thống không dừng ở transcript mà đưa transcript vào luồng truy xuất tri thức. Đây là điểm phù hợp với nhu cầu thực tế, nơi âm thanh, văn bản và tài liệu thường cần được xử lý liên hoàn.
+Về phía Speech-to-Text, đồ án định hướng sử dụng PhoWhisper fine-tune cho miền y tế tiếng Việt. Thiết kế thí nghiệm không chỉ dừng lại ở việc chạy một mô hình nhận dạng, mà còn so sánh ba cấu hình: mô hình PhoWhisper baseline, mô hình sau fine-tune trên dữ liệu y tế và mô hình fine-tune kết hợp shallow fusion với language model chuyên ngành. Nhờ đó, đồ án có cơ sở để đánh giá mức cải thiện theo WER, CER và các nhóm lỗi quan trọng trong y tế như lỗi thuật ngữ, lỗi tên thuốc, lỗi đơn vị liều và lỗi viết tắt.
 
-Tuy nhiên, hệ thống vẫn còn một số hạn chế. Chất lượng STT phụ thuộc vào dữ liệu fine-tune và điều kiện ghi âm. Cơ chế grounding hiện tại cần được đánh giá nghiêm ngặt hơn bằng chuyên gia hoặc mô hình kiểm chứng claim chuyên biệt. Bộ tài liệu lâm sàng cần được quản trị và kiểm duyệt cẩn thận trước khi sử dụng trong môi trường thật. Ngoài ra, các vấn đề quyền riêng tư, xác thực người dùng và lưu vết truy cập cần được bổ sung nếu hệ thống xử lý dữ liệu bệnh nhân thật.
+Về phía Agentic RAG, hệ thống được thiết kế để không trả lời trực tiếp từ mô hình ngôn ngữ nếu thiếu bằng chứng. Query của người dùng được chuẩn hóa, phân tích ý định, kiểm tra rủi ro y tế, truy xuất tài liệu, rà soát bằng chứng, tổng hợp câu trả lời và trả về citations. Luồng agent trace giúp người dùng hoặc người vận hành biết hệ thống đã đi qua những bước nào, dùng nguồn nào và vì sao câu trả lời được tạo ra. Đây là điểm quan trọng để giảm rủi ro hallucination trong bối cảnh y tế.
+
+Về phía sản phẩm, giao diện được tổ chức theo các vùng nghiệp vụ rõ ràng: nhập âm thanh, transcript, tài liệu, hội thoại RAG, bằng chứng và trace. Hệ thống hỗ trợ cả desktop và thiết bị di động, đồng thời có cơ chế upload tài liệu tạm theo phiên. Tài liệu tạm có thể được agent truy xuất trong session hiện tại và được xóa khi người dùng kết thúc phiên, qua đó đáp ứng nhu cầu sử dụng linh hoạt mà vẫn giảm nguy cơ lưu giữ dữ liệu không cần thiết.
+
+\section{Kết quả đạt được}
+
+Bảng \ref{table:final-achievements} tổng hợp các kết quả chính của đồ án theo từng nhóm chức năng.
+
+\begin{table}[H]
+    \centering
+    \caption{Tổng hợp kết quả đạt được của đồ án}
+    \label{table:final-achievements}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.24\textwidth}Y Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Nhóm kết quả} & \textbf{Nội dung đã hoàn thiện} & \textbf{Ý nghĩa đối với hệ thống} \\
+        \midrule
+        Nhận dạng giọng nói y tế
+        & Thiết kế pipeline STT gồm baseline PhoWhisper, PhoWhisper fine-tune, shallow fusion, chuẩn hóa transcript và trích xuất thực thể lâm sàng.
+        & Tạo nền tảng chuyển đổi âm thanh khám chữa bệnh thành văn bản có cấu trúc để đưa vào các bước truy xuất tri thức. \\
+        \rowcolor{TableStripe}
+        Truy xuất tài liệu lâm sàng
+        & Thiết kế ingest tài liệu, chia chunk, gắn metadata, lập chỉ mục và truy xuất theo nguồn tài liệu.
+        & Cho phép câu trả lời dựa trên guideline, tài liệu lâm sàng hoặc tài liệu người dùng upload trong phiên. \\
+        Agentic RAG
+        & Xây dựng luồng agent gồm phân tích câu hỏi, viết lại truy vấn, retrieval, evidence review, response synthesis và trace.
+        & Giúp hệ thống có khả năng giải thích quá trình tạo câu trả lời thay vì hoạt động như một chatbot hộp đen. \\
+        \rowcolor{TableStripe}
+        Quản lý tài liệu theo phiên
+        & Bổ sung cơ chế session document: upload, truy xuất trong phiên và xóa khi kết thúc session.
+        & Phù hợp với tình huống người dùng muốn hỏi trên tài liệu riêng mà không lưu vĩnh viễn trong hệ thống. \\
+        Giao diện sản phẩm
+        & Thiết kế giao diện theo luồng sản phẩm hoàn chỉnh, ưu tiên thu âm trực tiếp, hỗ trợ upload audio, responsive cho desktop và mobile.
+        & Tạo trải nghiệm sử dụng liền mạch từ âm thanh, tài liệu, câu hỏi, bằng chứng đến theo dõi agent. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Hạn chế}
+
+Mặc dù hệ thống đã hoàn thiện về mặt kiến trúc và luồng chức năng, đồ án vẫn còn một số hạn chế cần tiếp tục xử lý khi triển khai trên dữ liệu thực tế.
+
+\begin{table}[H]
+    \centering
+    \caption{Các hạn chế chính và hướng khắc phục}
+    \label{table:final-limitations}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.28\textwidth}Y Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Hạn chế} & \textbf{Ảnh hưởng} & \textbf{Hướng khắc phục} \\
+        \midrule
+        Dữ liệu STT y tế tiếng Việt còn hạn chế
+        & Mô hình có thể nhận dạng sai thuật ngữ hiếm, tên thuốc hoặc cụm từ viết tắt trong môi trường nhiều nhiễu.
+        & Mở rộng dữ liệu fine-tune, chuẩn hóa annotation và đánh giá riêng trên các nhóm lỗi y tế. \\
+        \rowcolor{TableStripe}
+        Chưa có kiểm chứng chuyên gia ở quy mô lớn
+        & Chất lượng evidence review và mức độ phù hợp lâm sàng của câu trả lời cần được thẩm định thêm.
+        & Thiết kế bộ đánh giá với bác sĩ, dược sĩ hoặc chuyên gia y tế; bổ sung tiêu chí faithfulness và clinical safety. \\
+        Quản trị dữ liệu y tế thật còn cần hoàn thiện
+        & Nếu xử lý dữ liệu bệnh nhân thật, hệ thống phải đáp ứng yêu cầu nghiêm ngặt hơn về quyền riêng tư và lưu vết.
+        & Bổ sung xác thực, phân quyền, mã hóa, audit log và chính sách retention theo từng loại dữ liệu. \\
+        \rowcolor{TableStripe}
+        Retrieval phụ thuộc chất lượng corpus
+        & Tài liệu lỗi thời, thiếu metadata hoặc chia chunk chưa phù hợp có thể làm giảm chất lượng câu trả lời.
+        & Chuẩn hóa quy trình ingest, quản lý phiên bản tài liệu và bổ sung reranking theo ngữ cảnh y tế. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
 
 \section{Hướng phát triển}
 
-Trong tương lai, hệ thống có thể được phát triển theo bốn hướng. Thứ nhất là hoàn thiện pipeline fine-tune và đánh giá PhoWhisper trên tập dữ liệu y tế tiếng Việt riêng, bao gồm đo WER, CER, lỗi thuật ngữ y tế, lỗi thuốc và lỗi đơn vị liều, đồng thời tối ưu trọng số shallow fusion trên validation set. Thứ hai là nâng cấp retrieval sang hybrid dense-sparse search với reranking và metadata filter theo chuyên khoa, loại tài liệu, ngày ban hành và ngôn ngữ. Thứ ba là bổ sung bộ kiểm thử an toàn y tế gồm tình huống cấp cứu, chẩn đoán, thuốc, thông tin định danh và câu hỏi mơ hồ. Thứ tư là triển khai cơ chế xác thực, phân quyền, mã hóa và audit log phù hợp với yêu cầu bảo vệ dữ liệu lâm sàng.
+Trong tương lai, hệ thống có thể được mở rộng theo bốn hướng chính.
 
-Ngoài ra, hệ thống có thể mở rộng sang multimodal bằng cách xử lý ảnh chụp tài liệu, nhãn thuốc hoặc báo cáo xét nghiệm. Trong trường hợp này, hệ thống vẫn cần giữ nguyên nguyên tắc cốt lõi của đồ án: mọi phản hồi y tế phải có bằng chứng, có giới hạn an toàn và có khả năng truy vết quá trình agent tạo ra câu trả lời.
+Thứ nhất, hoàn thiện pipeline fine-tune PhoWhisper trên tập dữ liệu y tế tiếng Việt riêng. Cần xây dựng tập train, validation và test có phân bố hợp lý theo chuyên khoa, loại âm thanh, giới tính, vùng miền và điều kiện ghi âm. Ngoài WER và CER, hệ thống nên đánh giá thêm lỗi thuật ngữ y tế, lỗi tên thuốc, lỗi liều lượng, lỗi đơn vị và lỗi phủ định vì đây là các nhóm lỗi có ảnh hưởng trực tiếp đến an toàn lâm sàng.
+
+Thứ hai, tối ưu shallow fusion cho miền y tế. Language model chuyên ngành có thể được huấn luyện hoặc hiệu chỉnh trên guideline, từ điển thuốc, hồ sơ bệnh án đã khử định danh và tài liệu chuyên môn. Trọng số shallow fusion cần được chọn trên validation set thay vì cố định thủ công, đồng thời cần so sánh với các kỹ thuật rescoring khác để xác định cấu hình phù hợp nhất.
+
+Thứ ba, nâng cấp Agentic RAG theo hướng an toàn và có kiểm chứng. Hệ thống có thể bổ sung hybrid dense-sparse search, reranking, metadata filter theo chuyên khoa, kiểm tra mâu thuẫn giữa các nguồn và claim verification. Với các câu hỏi có rủi ro cao như cấp cứu, chẩn đoán, chỉ định thuốc hoặc liều dùng, agent cần có chính sách từ chối hoặc khuyến nghị người dùng tham khảo nhân viên y tế.
+
+Thứ tư, hoàn thiện hạ tầng triển khai sản phẩm. Các thành phần cần bổ sung gồm xác thực người dùng, phân quyền quản trị tài liệu, mã hóa dữ liệu, audit log, theo dõi chi phí mô hình, giám sát lỗi, kiểm thử tải và quy trình cập nhật tài liệu. Khi mở rộng sang môi trường bệnh viện hoặc phòng khám, hệ thống cũng cần có cơ chế tích hợp với các hệ thống thông tin y tế hiện có.
+
+Ngoài ra, hệ thống có thể mở rộng sang multimodal bằng cách xử lý ảnh chụp tài liệu, nhãn thuốc, phiếu xét nghiệm hoặc kết quả chẩn đoán hình ảnh dạng văn bản. Dù mở rộng theo hướng nào, nguyên tắc cốt lõi của đồ án vẫn cần được giữ nguyên: mọi phản hồi y tế phải có bằng chứng, có giới hạn an toàn và có khả năng truy vết quá trình agent tạo ra câu trả lời.
 
 \end{document}
