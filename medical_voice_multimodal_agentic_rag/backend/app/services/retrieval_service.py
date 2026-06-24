@@ -97,6 +97,12 @@ class RetrievalService:
             metadata=metadata,
         )
 
+    def delete_document(self, document_id: str) -> bool:
+        return self.index_service.delete_document(document_id)
+
+    def delete_session_documents(self, conversation_id: str) -> int:
+        return self.index_service.delete_documents_by_session(conversation_id)
+
     def rebuild_index(self) -> dict[str, Any]:
         return self.index_service.rebuild()
 

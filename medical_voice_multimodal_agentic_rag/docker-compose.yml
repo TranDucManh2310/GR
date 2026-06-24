@@ -1,0 +1,21 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      REQUIRE_API_SERVICES: "false"
+      CORS_ORIGINS: "http://localhost:5174,http://127.0.0.1:5174,http://localhost:4174,http://127.0.0.1:4174"
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./storage:/app/storage
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      VITE_MEDICAL_API_BASE_URL: "http://127.0.0.1:8090/api/v1"
+    ports:
+      - "5174:5174"
+    depends_on:
+      - backend

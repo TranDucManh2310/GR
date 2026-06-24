@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "Medical Voice Multimodal Agentic RAG"
     api_prefix: str = "/api/v1"
+    cors_origins: str = "http://localhost:5174,http://127.0.0.1:5174,http://localhost:4174,http://127.0.0.1:4174"
     chat_model: str = "gpt-4.1"
     llm_provider: str = "openai"
     vision_model: str = "gpt-4.1"
@@ -50,7 +51,7 @@ class Settings(BaseSettings):
     mistral_embedding_model: str = "mistral-embed"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     retrieval_backend: str = "qdrant_hybrid"
-    require_api_services: bool = True
+    require_api_services: bool = False
     embedding_provider: str = "openai"
     openai_embedding_model: str = "text-embedding-3-large"
     dense_weight: float = 0.65

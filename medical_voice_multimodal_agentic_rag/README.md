@@ -33,6 +33,50 @@ doctor, produce definitive diagnoses, or replace emergency care.
 
 ## Suggested Run Flow
 
+Local development now runs as a complete JR West-style product:
+
+- Frontend routes:
+  - `/` product home
+  - `/speech` Speech to Text
+  - `/rag` Agentic RAG
+  - `/documents` source management
+- Backend API:
+  - `GET /health`
+  - `GET /api/v1/health`
+  - `GET /api/v1/status`
+  - `GET /api/v1/documents`
+  - `POST /api/v1/stt/transcribe`
+  - `POST /api/v1/chat`
+  - `POST /api/v1/upload_pdf`
+
+For a no-key local demo, keep `REQUIRE_API_SERVICES=false`. The backend uses
+the local lexical RAG fallback and returns a clearly marked STT placeholder if
+no speech provider is configured. For production, set `REQUIRE_API_SERVICES=true`
+and provide API keys.
+
+```powershell
+cd medical_voice_multimodal_agentic_rag
+.\scripts\dev.ps1
+```
+
+If your shell runs the backend with Miniconda, install dependencies into that
+exact interpreter first:
+
+```powershell
+cd medical_voice_multimodal_agentic_rag
+.\scripts\setup_backend.ps1 -PythonExe C:\Users\Admin\miniconda3\python.exe
+.\scripts\dev.ps1 -PythonExe C:\Users\Admin\miniconda3\python.exe
+```
+
+If Miniconda is not configured yet, use the Python where dependencies were
+installed:
+
+```powershell
+.\scripts\dev.ps1 -PythonExe python
+```
+
+Or run services manually:
+
 ```bash
 cd medical_voice_multimodal_agentic_rag/backend
 conda activate medical-agentic-rag
@@ -75,6 +119,13 @@ STT, machine translation, and multimodal vision also run through API services:
 cd medical_voice_multimodal_agentic_rag/frontend
 npm.cmd install
 npm.cmd run dev
+```
+
+Docker:
+
+```bash
+cd medical_voice_multimodal_agentic_rag
+docker compose up --build
 ```
 
 For heavier local retrieval or ASR experiments:

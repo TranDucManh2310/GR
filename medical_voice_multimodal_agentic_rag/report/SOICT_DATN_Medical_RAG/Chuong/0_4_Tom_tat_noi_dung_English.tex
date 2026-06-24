@@ -1,0 +1,13 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\begin{center}
+    \Large{\textbf{ABSTRACT}}\\
+\end{center}
+\vspace{1cm}
+
+Healthcare workflows increasingly involve audio conversations, clinical documents and evidence sources that must be processed safely and efficiently. This thesis presents a medical assistant system that combines medical speech-to-text, clinical document retrieval, evidence review and agent trace inspection. The speech recognition component is based on PhoWhisper fine-tuned for the medical domain, with the goal of improving Vietnamese recognition for clinical terms, drug names, symptoms, laboratory tests and dosage expressions. The thesis also defines an evaluation setting that compares the original PhoWhisper baseline, the medical-domain fine-tuned model and the fine-tuned model with shallow fusion using a medical language model. The generated transcript is normalized, analyzed for clinical entities and can be forwarded to the retrieval workflow.
+
+For knowledge retrieval, the system adopts an Agentic Retrieval-Augmented Generation architecture. A user query is routed through safety triage, query rewriting, child-chunk search, parent-context retrieval, answer synthesis and grounding verification. The system supports both persistent administrator-managed sources and temporary user-uploaded session documents, which are removed when the session ends. The frontend separates the speech-to-text workspace, the Agentic RAG workspace, document management and agent trace inspection. The main contribution of this thesis is an end-to-end medical information support pipeline that integrates domain-adapted Vietnamese ASR with evidence-grounded RAG and explicit safety controls.
+
+\end{document}

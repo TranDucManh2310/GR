@@ -140,15 +140,21 @@ class TranscriptionResponse(BaseModel):
     source_language: str | None = None
     target_language: str = "en"
     clinical_entities: list[ClinicalEntity] = Field(default_factory=list)
+    entities: list[ClinicalEntity] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
 class IngestResponse(BaseModel):
     document_id: str
+    source_name: str | None = None
     status: str
     chunks_indexed: int = 0
     source_type: SourceType = SourceType.unknown
     warnings: list[str] = Field(default_factory=list)
+
+
+class SessionEndRequest(BaseModel):
+    conversation_id: str = Field(..., min_length=1, max_length=200)
 
 
 class FeedbackRequest(BaseModel):

@@ -2,6 +2,7 @@ from app.config import get_settings
 from app.schemas import TranscriptionResponse
 from app.services.medical_text_normalizer import MedicalTextNormalizer
 from app.services.provider_clients import ProviderClients
+from app.services.service_errors import ServiceConfigurationError
 from app.services.translation_service import MedicalTranslationService
 
 
@@ -30,10 +31,20 @@ class SpeechToTextService:
                 warnings=["Không có dữ liệu âm thanh."],
             )
 
-        text, source_language, stt_warnings = await self.provider_clients.transcribe_audio(
-            audio_bytes=audio_bytes,
-            filename=filename,
-        )
+        try:
+            text, source_language, stt_warnings = await self.provider_clients.transcribe_audio(
+                audio_bytes=audio_bytes,
+                filename=filename,
+            )
+        except ServiceConfigurationError:
+            if self.settings.require_api_services:
+                raise
+            text = (
+                f"Local development transcript placeholder for {filename}. "
+                "Configure OPENAI_API_KEY, Deepgram, AssemblyAI, or Azure Speech for real transcription."
+            )
+            source_language = self.settings.default_stt_language
+            stt_warnings = ["STT provider is not configured; returned a local development placeholder transcript."]
         source_language = source_language or self.settings.default_stt_language
         normalized_text = self.normalizer.normalize(text)
         english_text = None
@@ -47,6 +58,7 @@ class SpeechToTextService:
             )
             normalized_english_text = self.translation_service.normalize_english(english_text)
 
+        clinical_entities = self.normalizer.extract_entities(normalized_text)
         return TranscriptionResponse(
             text=text,
             normalized_text=normalized_text,
@@ -56,6 +68,7 @@ class SpeechToTextService:
             language=source_language,
             source_language=source_language,
             target_language=target_language,
-            clinical_entities=self.normalizer.extract_entities(normalized_text),
+            clinical_entities=clinical_entities,
+            entities=clinical_entities,
             warnings=[*stt_warnings, *translation_warnings],
         )

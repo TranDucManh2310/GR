@@ -1,0 +1,18 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\section{Kết luận}
+
+Đồ án đã xây dựng một hệ thống y tế hỗ trợ chuyển đổi giọng nói, truy xuất tài liệu lâm sàng, rà soát bằng chứng và theo dõi agent. Hệ thống tách rõ các module Speech-to-Text, Agentic RAG, quản lý tài liệu và giao diện người dùng. Phần STT sử dụng định hướng PhoWhisper fine-tune trong miền y tế nhằm cải thiện nhận dạng thuật ngữ chuyên ngành tiếng Việt, đồng thời bổ sung thiết kế so sánh baseline, mô hình sau fine-tune và mô hình fine-tune kết hợp shallow fusion. Phần RAG sử dụng workflow agentic để kiểm tra an toàn, viết lại truy vấn, truy xuất child chunks, lấy parent context, tổng hợp câu trả lời và trả về citations. Phần giao diện đã hỗ trợ cả desktop và mobile, đồng thời cho phép người dùng upload tài liệu tạm trong phiên và xóa khi kết thúc phiên.
+
+So với một chatbot thông thường, hệ thống có ưu điểm là đặt bằng chứng và an toàn y tế ở trung tâm. Câu trả lời được gắn với nguồn trích dẫn, trạng thái grounding và trace. So với một hệ thống STT độc lập, hệ thống không dừng ở transcript mà đưa transcript vào luồng truy xuất tri thức. Đây là điểm phù hợp với nhu cầu thực tế, nơi âm thanh, văn bản và tài liệu thường cần được xử lý liên hoàn.
+
+Tuy nhiên, hệ thống vẫn còn một số hạn chế. Chất lượng STT phụ thuộc vào dữ liệu fine-tune và điều kiện ghi âm. Cơ chế grounding hiện tại cần được đánh giá nghiêm ngặt hơn bằng chuyên gia hoặc mô hình kiểm chứng claim chuyên biệt. Bộ tài liệu lâm sàng cần được quản trị và kiểm duyệt cẩn thận trước khi sử dụng trong môi trường thật. Ngoài ra, các vấn đề quyền riêng tư, xác thực người dùng và lưu vết truy cập cần được bổ sung nếu hệ thống xử lý dữ liệu bệnh nhân thật.
+
+\section{Hướng phát triển}
+
+Trong tương lai, hệ thống có thể được phát triển theo bốn hướng. Thứ nhất là hoàn thiện pipeline fine-tune và đánh giá PhoWhisper trên tập dữ liệu y tế tiếng Việt riêng, bao gồm đo WER, CER, lỗi thuật ngữ y tế, lỗi thuốc và lỗi đơn vị liều, đồng thời tối ưu trọng số shallow fusion trên validation set. Thứ hai là nâng cấp retrieval sang hybrid dense-sparse search với reranking và metadata filter theo chuyên khoa, loại tài liệu, ngày ban hành và ngôn ngữ. Thứ ba là bổ sung bộ kiểm thử an toàn y tế gồm tình huống cấp cứu, chẩn đoán, thuốc, thông tin định danh và câu hỏi mơ hồ. Thứ tư là triển khai cơ chế xác thực, phân quyền, mã hóa và audit log phù hợp với yêu cầu bảo vệ dữ liệu lâm sàng.
+
+Ngoài ra, hệ thống có thể mở rộng sang multimodal bằng cách xử lý ảnh chụp tài liệu, nhãn thuốc hoặc báo cáo xét nghiệm. Trong trường hợp này, hệ thống vẫn cần giữ nguyên nguyên tắc cốt lõi của đồ án: mọi phản hồi y tế phải có bằng chứng, có giới hạn an toàn và có khả năng truy vết quá trình agent tạo ra câu trả lời.
+
+\end{document}

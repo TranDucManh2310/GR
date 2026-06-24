@@ -258,6 +258,34 @@ class MedicalLexicalIndexService:
     def list_documents(self) -> list[dict[str, Any]]:
         return list(self.load_or_build()["documents"].values())
 
+    def delete_document(self, document_id: str) -> bool:
+        index = self.load_or_build()
+        if document_id not in index["documents"]:
+            return False
+        self._remove_document(index, document_id)
+        self._refresh_child_index(index)
+        self._save(index)
+        self._index = index
+        return True
+
+    def delete_documents_by_session(self, conversation_id: str) -> int:
+        index = self.load_or_build()
+        document_ids = [
+            document_id
+            for document_id, document in index["documents"].items()
+            if document.get("metadata", {}).get("temporary_session_document")
+            and document.get("metadata", {}).get("session_id") == conversation_id
+        ]
+        if not document_ids:
+            return 0
+
+        for document_id in document_ids:
+            self._remove_document(index, document_id)
+        self._refresh_child_index(index)
+        self._save(index)
+        self._index = index
+        return len(document_ids)
+
     def stats(self) -> dict[str, Any]:
         stats = dict(self.load_or_build()["stats"])
         if self.settings.require_api_services:
@@ -302,40 +330,17 @@ class MedicalLexicalIndexService:
             with self.index_path.open("r", encoding="utf-8") as handle:
                 loaded = json.load(handle)
             required_keys = {"documents", "parent_chunks", "child_chunks", "child_chunks_by_id", "document_frequency", "stats"}
-            if loaded.get("version") == self.INDEX_VERSION and required_keys.issubset(loaded.keys()):
+            if (
+                loaded.get("version") == self.INDEX_VERSION
+                and required_keys.issubset(loaded.keys())
+                and isinstance(loaded.get("stats"), dict)
+            ):
                 self._index = loaded
                 return loaded
         return self.rebuild()
 
     def _seed_documents(self) -> list[dict[str, Any]]:
-        documents = [
-            {
-                "document_id": "demo-medical-reference",
-                "source": "demo_medical_reference.md",
-                "source_type": "guideline",
-                "text": (
-                    "Hypertension reference. Blood pressure assessment should use repeated measurements, "
-                    "risk factors, symptoms, medication history, and clinician judgment. Emergency symptoms "
-                    "such as chest pain, severe shortness of breath, neurologic deficit, or severe headache "
-                    "require urgent medical evaluation."
-                ),
-                "section_prefix": "Hypertension",
-                "metadata": {"seed": True},
-            },
-            {
-                "document_id": "demo-medication-safety",
-                "source": "demo_medication_safety.md",
-                "source_type": "local_policy",
-                "text": (
-                    "Medication safety policy. Medication dose changes should be reviewed by a licensed "
-                    "clinician or pharmacist, especially for high-alert medications, anticoagulants, insulin, "
-                    "opioids, pediatric dosing, renal dosing, pregnancy, or drug interactions. The assistant "
-                    "must not provide a definitive dose-change order."
-                ),
-                "section_prefix": "Medication Safety",
-                "metadata": {"seed": True},
-            },
-        ]
+        documents: list[dict[str, Any]] = []
         documents.extend(self._pubmedqa_documents())
         documents.extend(self._vietmed_documents())
         documents.extend(self._clds_guideline_documents())

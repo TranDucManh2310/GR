@@ -1,3 +1,5 @@
+import hashlib
+
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
 from app.agents.guardrails import assess_medical_safety
@@ -12,6 +14,7 @@ from app.schemas import (
     FeedbackRequest,
     IngestResponse,
     MultimodalChatRequest,
+    SessionEndRequest,
     TranscriptionResponse,
 )
 from app.services.audit_service import AuditLogService
@@ -50,6 +53,18 @@ async def agent_status() -> dict[str, object]:
         "chat_model": settings.chat_model,
         "embedding_provider": settings.embedding_provider,
         "openai_embedding_model": settings.openai_embedding_model,
+    }
+
+
+@router.get("/health")
+async def api_health() -> dict[str, object]:
+    stats = retrieval_service.index_stats()
+    return {
+        "status": "ok",
+        "app": settings.app_name,
+        "api_prefix": settings.api_prefix,
+        "documents": stats.get("document_count", 0),
+        "retrieval_backend": stats.get("retrieval_backend"),
     }
 
 
@@ -114,7 +129,7 @@ async def transcribe_audio(
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
     safety_preview = assess_medical_safety(request.message)
-    allow_cache = safety_preview.category.value == "normal"
+    allow_cache = safety_preview.category.value == "normal" and not request.conversation_id
 
     cached = cache_service.find(request.message, request.source_filter) if allow_cache else None
     if cached:
@@ -211,6 +226,60 @@ async def ingest_document(file: UploadFile = File(...)) -> IngestResponse:
         },
     )
     return response
+
+
+@router.post("/session/documents/ingest", response_model=IngestResponse)
+async def ingest_session_document(
+    file: UploadFile = File(...),
+    conversation_id: str = Form(...),
+) -> IngestResponse:
+    content = await file.read()
+    filename = file.filename or "session-document"
+    session_key = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha256(content + filename.encode("utf-8")).hexdigest()[:16]
+    source_name = f"Session: {filename}"
+    response = await ingest_service.ingest(
+        content,
+        filename=filename,
+        document_id=f"session-{session_key}-{digest}",
+        source_name=source_name,
+        metadata={
+            "session_id": conversation_id,
+            "temporary_session_document": True,
+            "section_prefix": source_name,
+            "original_filename": filename,
+        },
+    )
+    audit_service.write_event(
+        "session_document_ingest",
+        {
+            "filename": filename,
+            "document_id": response.document_id,
+            "conversation_id": conversation_id,
+            "source_type": response.source_type.value,
+            "chunks_indexed": response.chunks_indexed,
+            "status": response.status,
+        },
+    )
+    return response
+
+
+@router.post("/session/end")
+async def end_session(request: SessionEndRequest) -> dict[str, object]:
+    deleted_documents = retrieval_service.delete_session_documents(request.conversation_id)
+    conversation_store.reset(request.conversation_id)
+    audit_service.write_event(
+        "session_end",
+        {
+            "conversation_id": request.conversation_id,
+            "deleted_documents": deleted_documents,
+        },
+    )
+    return {
+        "status": "ended",
+        "conversation_id": request.conversation_id,
+        "deleted_documents": deleted_documents,
+    }
 
 
 @router.post("/upload_pdf", response_model=IngestResponse)

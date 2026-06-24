@@ -1,0 +1,20 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\begin{center}
+    \Large{\textbf{TÓM TẮT NỘI DUNG ĐỒ ÁN}}\\
+\end{center}
+\vspace{1cm}
+
+Trong bối cảnh các cơ sở y tế ngày càng phải xử lý nhiều dữ liệu dạng âm thanh, văn bản lâm sàng và tài liệu hướng dẫn chuyên môn, nhu cầu xây dựng một hệ thống hỗ trợ truy xuất tri thức y tế có kiểm chứng ngày càng trở nên cấp thiết. Đồ án này tập trung xây dựng một hệ thống y tế tích hợp bốn năng lực chính: chuyển đổi giọng nói y tế thành văn bản, truy xuất tài liệu lâm sàng, rà soát bằng chứng và theo dõi quá trình hoạt động của agent. Ở tầng nhận dạng tiếng nói, hệ thống sử dụng mô hình PhoWhisper được fine-tune trên miền y tế nhằm cải thiện khả năng nhận diện thuật ngữ chuyên ngành, tên thuốc, triệu chứng, xét nghiệm và các biểu thức liều lượng trong tiếng Việt. Đồ án cũng thiết kế thí nghiệm so sánh giữa PhoWhisper baseline, PhoWhisper sau fine-tune và cấu hình fine-tune kết hợp shallow fusion với mô hình ngôn ngữ y tế. Kết quả nhận dạng sau đó được chuẩn hóa, trích xuất thực thể lâm sàng và có thể được chuyển tiếp trực tiếp sang luồng hỏi đáp.
+
+Đối với phần truy xuất tri thức, đồ án áp dụng kiến trúc Agentic Retrieval-Augmented Generation, trong đó câu hỏi được kiểm tra an toàn, viết lại thành truy vấn rõ nghĩa, tìm kiếm các đoạn tài liệu con, lấy ngữ cảnh cha, tổng hợp câu trả lời và kiểm tra mức độ bám sát bằng chứng. Hệ thống hỗ trợ cả nguồn tài liệu được quản trị viên lập chỉ mục lâu dài và tài liệu tạm thời do người dùng tải lên trong một phiên làm việc; các tài liệu tạm thời được xóa khi phiên kết thúc. Giao diện người dùng được xây dựng theo hướng sản phẩm hoàn chỉnh, tách rõ luồng Speech-to-Text, Agentic RAG, quản lý tài liệu và bảng theo dõi trace của agent. Đóng góp chính của đồ án là thiết kế và triển khai một pipeline y tế đầu cuối có khả năng kết hợp nhận dạng tiếng nói miền y tế với RAG có dẫn nguồn và cơ chế an toàn, phù hợp cho các tình huống hỗ trợ tra cứu thông tin lâm sàng.
+
+\begin{flushright}
+Sinh viên thực hiện\\
+\begin{tabular}{@{}c@{}}
+\textit{(Ký và ghi rõ họ tên)}
+\end{tabular}
+\end{flushright}
+
+\end{document}

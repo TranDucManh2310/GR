@@ -1,0 +1,44 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày các giải pháp và đóng góp nổi bật của đồ án. Các nội dung được lựa chọn không lặp lại chi tiết triển khai ở Chương 4 mà tập trung phân tích vấn đề, hướng giải quyết và ý nghĩa của từng đóng góp trong bối cảnh hệ thống y tế.
+
+\section{Pipeline Speech-to-Text y tế dựa trên PhoWhisper fine-tune và shallow fusion}
+
+Vấn đề đầu tiên của hệ thống là chất lượng transcript đầu vào. Nếu transcript nhận sai thuật ngữ y tế, câu hỏi đưa vào RAG cũng sai, dẫn đến truy xuất sai tài liệu hoặc sinh câu trả lời không đúng trọng tâm. Các lỗi thường gặp trong tiếng Việt y tế gồm nhầm dấu, nhầm tên thuốc nước ngoài, bỏ sót đơn vị, tách sai từ viết tắt và nhận sai cụm triệu chứng. Vì vậy, đồ án không xem STT là một module phụ, mà coi đây là bước nền tảng của toàn bộ workflow.
+
+Giải pháp của đồ án là xây dựng pipeline STT theo ba mức cấu hình tăng dần. Cấu hình đầu tiên là PhoWhisper baseline, dùng để đo năng lực nhận dạng tiếng Việt tổng quát của mô hình trước khi thích nghi miền y tế. Cấu hình thứ hai là PhoWhisper fine-tune y tế, trong đó mô hình được huấn luyện tiếp với dữ liệu âm thanh-transcript chứa hội thoại khám bệnh, triệu chứng, tên thuốc, xét nghiệm và chỉ số lâm sàng. Cấu hình thứ ba là PhoWhisper fine-tune kết hợp shallow fusion, trong đó một mô hình ngôn ngữ y tế hoặc lexicon y tế được đưa vào quá trình beam search để cải thiện các từ hiếm và cụm thuật ngữ có rủi ro cao.
+
+Đóng góp thứ nhất của phần STT là thiết kế thí nghiệm so sánh rõ ràng giữa baseline và mô hình sau fine-tune. Thay vì chỉ báo cáo một transcript mẫu, đồ án đề xuất đánh giá trên cùng tập test bằng WER, CER, Medical Term Error Rate, Medication Error Rate và Dosage/Unit Error Rate. Cách đánh giá này giúp chỉ ra mô hình cải thiện ở đâu: cải thiện transcript tổng thể, cải thiện thuật ngữ y tế hay cải thiện riêng nhóm thuốc và liều lượng.
+
+Đóng góp thứ hai là bổ sung shallow fusion vào pipeline decode. Sau fine-tune, mô hình đã học tốt hơn miền y tế từ dữ liệu âm thanh, nhưng những từ hiếm vẫn có thể xuất hiện ít trong tập train. Shallow fusion giúp tận dụng corpus văn bản y tế lớn hơn, ví dụ guideline, tài liệu thuốc, transcript lâm sàng đã ẩn danh và danh sách xét nghiệm. Khi decode, điểm của PhoWhisper được cộng với điểm của language model y tế theo trọng số điều chỉnh trên validation set. Nhờ đó, hệ thống có cơ hội nhận đúng các cụm như tên thuốc, tên xét nghiệm và đơn vị liều khi tín hiệu âm học chưa đủ rõ.
+
+Đóng góp thứ ba là phân tích lỗi theo mức độ rủi ro lâm sàng. Trong hệ thống thông thường, mọi lỗi từ có thể được tính như nhau trong WER. Tuy nhiên, trong y tế, lỗi nhận sai dấu câu ít nghiêm trọng hơn lỗi nhận sai ``warfarin'' thành một thuốc khác hoặc ``5 mg'' thành ``50 mg''. Vì vậy, đồ án đề xuất đánh dấu các lỗi STT theo nhóm: lỗi không ảnh hưởng lâm sàng, lỗi thuật ngữ, lỗi thuốc, lỗi liều lượng và lỗi làm thay đổi ý nghĩa câu. Cách phân tích này giúp kết quả đánh giá có ích hơn cho việc cải thiện mô hình.
+
+Đóng góp cuối cùng của phần này nằm ở việc tích hợp STT y tế vào luồng sản phẩm thay vì chỉ chạy mô hình độc lập. Transcript có thể được sao chép, kiểm tra, gửi thẳng sang RAG và dùng làm truy vấn có bối cảnh. Nhờ đó, hệ thống hỗ trợ một quy trình tự nhiên hơn cho tình huống người dùng bắt đầu từ hội thoại hoặc ghi âm lâm sàng.
+
+\section{Agentic RAG có kiểm soát an toàn và bằng chứng}
+
+Vấn đề thứ hai là câu trả lời y tế cần có căn cứ. Một mô hình ngôn ngữ có thể sinh văn bản mạch lạc nhưng không đảm bảo thông tin được cập nhật hoặc đúng với tài liệu nội bộ. Đối với y tế, người dùng cần biết nguồn nào được dùng, phần nào chưa đủ bằng chứng và câu hỏi có thuộc nhóm nguy cơ hay không.
+
+Giải pháp của đồ án là triển khai Agentic RAG gồm nhiều bước có kiểm soát. Agent không trả lời ngay mà phân loại an toàn, viết lại truy vấn, gọi công cụ truy xuất, lấy ngữ cảnh đầy đủ và kiểm tra grounding. Kết quả cuối cùng không chỉ gồm câu trả lời mà còn có citations, safety category, evidence status và trace. Cách thiết kế này giúp hệ thống minh bạch hơn và phù hợp hơn với yêu cầu giải trình trong miền y tế.
+
+Đóng góp của phần này là biến RAG từ một hộp đen hỏi-đáp thành một workflow có thể quan sát. Người dùng không chỉ thấy câu trả lời mà còn thấy quá trình agent đã tìm kiếm và sử dụng nguồn nào. Đây là yếu tố quan trọng khi hệ thống được dùng để hỗ trợ ra quyết định hoặc rà soát tài liệu chuyên môn.
+
+\section{Cơ chế tài liệu tạm thời theo phiên}
+
+Một nhu cầu thực tế là người dùng muốn hỏi trên tài liệu riêng như hướng dẫn nội bộ, tờ hướng dẫn thuốc, kết quả xét nghiệm hoặc đoạn tài liệu lâm sàng ngắn. Tuy nhiên, không phải tài liệu nào cũng nên được thêm vĩnh viễn vào corpus chung. Nếu hệ thống chỉ có upload admin, người dùng thông thường không thể khai thác tài liệu riêng. Nếu hệ thống lưu mọi tài liệu người dùng tải lên, rủi ro quyền riêng tư và lẫn nguồn tri thức sẽ tăng.
+
+Đồ án giải quyết bằng cơ chế session document. Tài liệu do người dùng upload được gắn với conversation id, được lập chỉ mục tạm thời và tự động chọn làm nguồn truy xuất. Khi người dùng kết thúc phiên, backend xóa document, parent chunks và child chunks liên quan khỏi chỉ mục, đồng thời reset bộ nhớ hội thoại. Cơ chế này tạo sự cân bằng giữa tính linh hoạt và kiểm soát dữ liệu.
+
+Đóng góp của phần này là thiết kế vòng đời dữ liệu rõ ràng cho tài liệu người dùng. Tài liệu quản trị và tài liệu phiên được phân biệt ngay từ metadata, giúp hệ thống tránh tình trạng nguồn tạm thời trở thành tri thức lâu dài ngoài ý muốn.
+
+\section{Giao diện theo workflow lâm sàng}
+
+Một hệ thống AI y tế không chỉ cần thuật toán tốt mà còn cần giao diện giúp người dùng thao tác đúng. Nếu giao diện trộn lẫn STT, upload tài liệu, chat và trace trong một màn hình khó hiểu, người dùng dễ nhầm workflow và khó kiểm chứng câu trả lời.
+
+Đồ án thiết kế giao diện thành các workspace riêng. Trang Speech phục vụ thao tác âm thanh; trang Agentic RAG phục vụ hỏi đáp, upload tài liệu session và xem bằng chứng; trang Documents phục vụ quản lý nguồn. Giao diện Agentic RAG đặt conversation ở trung tâm, nguồn ở bên trái và bằng chứng ở bên phải trên desktop. Trên mobile, các phần được xếp dọc để giữ tính khả dụng.
+
+Đóng góp của phần này là đưa các thành phần kỹ thuật như citations, grounding và trace thành các đối tượng giao diện dễ quan sát. Người dùng có thể nhanh chóng kiểm tra câu trả lời dựa trên nguồn nào, agent đã thực hiện bước nào và phiên hiện tại đang dùng tài liệu nào.
+
+\end{document}

@@ -1,5 +1,6 @@
 import hashlib
 from pathlib import Path
+from typing import Any
 
 from app.schemas import IngestResponse, SourceType
 from app.services.phi_filter_service import PhiFilterService
@@ -17,9 +18,18 @@ class IngestService:
         self.retrieval_service = retrieval_service or RetrievalService()
         self.phi_filter = PhiFilterService()
 
-    async def ingest(self, content: bytes, filename: str) -> IngestResponse:
+    async def ingest(
+        self,
+        content: bytes,
+        filename: str,
+        metadata: dict[str, Any] | None = None,
+        document_id: str | None = None,
+        source_name: str | None = None,
+    ) -> IngestResponse:
         digest = hashlib.sha256(content + filename.encode("utf-8")).hexdigest()[:16]
-        document_id = f"doc-{digest}"
+        document_id = document_id or f"doc-{digest}"
+        source_name = source_name or filename
+        metadata = {"filename": filename, "sha256_16": digest, **(metadata or {})}
         source_type = self._infer_source_type(filename)
         text, decode_warnings = self._decode_document(content, filename)
         warnings = list(decode_warnings)
@@ -27,6 +37,7 @@ class IngestService:
         if not text.strip():
             return IngestResponse(
                 document_id=document_id,
+                source_name=source_name,
                 status="rejected_empty_text",
                 chunks_indexed=0,
                 source_type=source_type,
@@ -43,13 +54,14 @@ class IngestService:
 
         chunks_indexed = self.retrieval_service.add_document(
             document_id=document_id,
-            source=filename,
+            source=source_name,
             source_type=source_type.value,
             content=redacted_text,
-            metadata={"filename": filename, "sha256_16": digest},
+            metadata=metadata,
         )
         return IngestResponse(
             document_id=document_id,
+            source_name=source_name,
             status="indexed",
             chunks_indexed=chunks_indexed,
             source_type=source_type,

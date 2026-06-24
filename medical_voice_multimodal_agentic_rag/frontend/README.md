@@ -1,6 +1,6 @@
 # Frontend Notes
 
-Recommended starting point: adapt `jrwest_web/frontend/src/pages/SearchPage.tsx`.
+Recommended starting point: use the HUST medical product shell in `src/App.tsx`.
 
 ## Medical Workspace Panels
 

@@ -1,0 +1,38 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày bối cảnh hình thành đề tài, mục tiêu cần đạt được, phạm vi triển khai và định hướng giải pháp tổng thể. Nội dung chương tập trung làm rõ lý do cần xây dựng một hệ thống hỗ trợ y tế có khả năng tiếp nhận giọng nói, truy xuất tài liệu lâm sàng và đưa ra câu trả lời có căn cứ thay vì chỉ sinh phản hồi tự do từ mô hình ngôn ngữ.
+
+\section{Đặt vấn đề}
+\label{section:1.1}
+
+Trong môi trường y tế, thông tin thường tồn tại dưới nhiều dạng khác nhau như hội thoại giữa bác sĩ và bệnh nhân, ghi chú lâm sàng, hướng dẫn điều trị, tài liệu thuốc, báo cáo xét nghiệm và các quy trình nội bộ. Người dùng khi cần tra cứu thông tin thường phải chuyển đổi qua lại giữa âm thanh, văn bản và tài liệu chuyên môn. Quá trình này tốn thời gian, dễ bỏ sót chi tiết quan trọng và đặc biệt nhạy cảm với các lỗi liên quan đến thuật ngữ y khoa, tên thuốc hoặc liều lượng.
+
+Các mô hình ngôn ngữ lớn có khả năng sinh câu trả lời tự nhiên, nhưng trong miền y tế, câu trả lời không có nguồn kiểm chứng có thể gây rủi ro. Một hệ thống hỗ trợ y tế không nên chỉ trả lời dựa trên tri thức nội tại của mô hình, mà cần truy xuất tài liệu được kiểm soát, hiển thị nguồn dẫn và cho phép người dùng kiểm tra quá trình agent đi đến câu trả lời. Đồng thời, khi đầu vào là âm thanh tiếng Việt, hệ thống cần một thành phần nhận dạng tiếng nói phù hợp với miền y tế. Các mô hình nhận dạng tiếng nói tổng quát có thể nhận diện tốt hội thoại phổ thông, nhưng vẫn dễ nhầm lẫn ở các cụm từ chuyên ngành, tên bệnh, tên thuốc, đơn vị xét nghiệm và cách đọc pha trộn Việt-Anh.
+
+Từ thực tế đó, đề tài lựa chọn xây dựng một hệ thống y tế đầu cuối gồm nhận dạng giọng nói y tế, truy xuất tài liệu lâm sàng, tổng hợp câu trả lời dựa trên bằng chứng và theo dõi agent. Hệ thống hướng tới vai trò hỗ trợ tra cứu thông tin, hỗ trợ giáo dục bệnh nhân và hỗ trợ xử lý tài liệu, không thay thế bác sĩ hoặc quy trình chuyên môn tại cơ sở y tế.
+
+\section{Mục tiêu và phạm vi đề tài}
+\label{section:1.2}
+
+Mục tiêu chính của đồ án là xây dựng một sản phẩm phần mềm hoàn chỉnh cho phép người dùng ghi âm hoặc tải lên âm thanh y tế, chuyển đổi âm thanh thành văn bản bằng mô hình PhoWhisper đã fine-tune trong miền y tế, sau đó sử dụng văn bản này làm đầu vào cho hệ thống Agentic RAG. Hệ thống cần truy xuất các tài liệu lâm sàng đã được lập chỉ mục, sinh câu trả lời tiếng Việt có dẫn nguồn, thể hiện trạng thái an toàn y tế và hiển thị trace của agent.
+
+Phạm vi chức năng của đề tài gồm bốn nhóm chính. Nhóm thứ nhất là Speech-to-Text cho âm thanh tiếng Việt trong bối cảnh y tế, bao gồm thu âm trực tiếp trên trình duyệt, tải lên file âm thanh, nhận dạng văn bản, chuẩn hóa thuật ngữ và trích xuất thực thể lâm sàng. Nhóm thứ hai là Agentic RAG, bao gồm phân loại an toàn, viết lại truy vấn, tìm kiếm child chunks, truy xuất parent chunks, tổng hợp câu trả lời và kiểm tra bằng chứng. Nhóm thứ ba là quản lý tài liệu, cho phép quản trị viên upload tài liệu lâu dài và người dùng upload tài liệu tạm thời trong một phiên. Nhóm thứ tư là giao diện sản phẩm, trong đó người dùng có thể thao tác trên máy tính và điện thoại, quan sát hội thoại, nguồn trích dẫn, trạng thái grounding và trace của agent.
+
+Đề tài không đặt mục tiêu xây dựng một hệ thống chẩn đoán tự động. Các phản hồi của hệ thống chỉ mang tính hỗ trợ thông tin, cần được đặt trong ngữ cảnh có chuyên môn và không thay thế tư vấn y tế trực tiếp. Đồ án cũng không xử lý dữ liệu bệnh án thật chứa thông tin định danh nếu chưa có quy trình tuân thủ quyền riêng tư và phê duyệt sử dụng dữ liệu.
+
+\section{Định hướng giải pháp}
+\label{section:1.3}
+
+Giải pháp của đồ án được xây dựng theo hướng tách biệt rõ ràng giữa tầng nhận dạng tiếng nói, tầng truy xuất tri thức và tầng giao diện. Với nhận dạng tiếng nói, hệ thống sử dụng PhoWhisper, một mô hình nhận dạng tiếng Việt phát triển từ kiến trúc Whisper, sau đó fine-tune thêm với dữ liệu miền y tế để giảm lỗi ở thuật ngữ chuyên ngành. Cách tiếp cận này tận dụng năng lực biểu diễn âm thanh mạnh của Whisper \cite{radford2022whisper} và khả năng thích nghi tiếng Việt của PhoWhisper \cite{le2024phowhisper}.
+
+Với truy xuất tri thức, đồ án sử dụng Retrieval-Augmented Generation để kết hợp mô hình ngôn ngữ với bộ nhớ ngoài là các tài liệu lâm sàng đã lập chỉ mục \cite{lewis2020rag}. Thay vì pipeline truy xuất một lần, hệ thống triển khai dạng agentic, trong đó agent có các bước kiểm tra an toàn, viết lại truy vấn, gọi công cụ tìm kiếm, lấy ngữ cảnh đầy đủ và kiểm chứng câu trả lời. Cách làm này phù hợp với miền y tế vì người dùng cần biết câu trả lời dựa vào tài liệu nào, mức độ bằng chứng ra sao và hệ thống đã thực hiện các bước nào trước khi trả lời.
+
+Với giao diện, hệ thống được thiết kế theo hướng sản phẩm vận hành thực tế. Các workflow được tách thành các trang riêng gồm Speech, Agentic RAG và Documents. Người dùng có thể bắt đầu từ âm thanh, chuyển transcript sang RAG, upload tài liệu tạm thời và kết thúc phiên để xóa tài liệu đó khỏi hệ thống. Thiết kế này giúp giảm nhầm lẫn giữa các vai trò: người dùng thông thường dùng tài liệu phiên, còn quản trị viên quản lý nguồn tri thức lâu dài.
+
+\section{Bố cục đồ án}
+\label{section:1.4}
+
+Phần còn lại của báo cáo được tổ chức như sau. Chương 2 trình bày khảo sát hiện trạng, phân tích yêu cầu chức năng và phi chức năng của hệ thống. Chương 3 giới thiệu nền tảng lý thuyết và công nghệ sử dụng, trong đó tập trung vào PhoWhisper fine-tune miền y tế, Retrieval-Augmented Generation, Agentic RAG và các công nghệ triển khai backend/frontend. Chương 4 mô tả thiết kế kiến trúc, thiết kế dữ liệu, xây dựng ứng dụng, kiểm thử và triển khai thử nghiệm. Chương 5 phân tích các giải pháp và đóng góp nổi bật của đồ án, đặc biệt là pipeline STT y tế, cơ chế tài liệu tạm theo session và trace của agent. Chương 6 tổng kết kết quả đạt được, hạn chế và hướng phát triển tiếp theo.
+
+\end{document}
