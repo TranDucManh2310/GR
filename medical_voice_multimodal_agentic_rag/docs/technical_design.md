@@ -10,6 +10,10 @@ be grounded in retrieved sources or explicitly marked as unsupported.
 
 ```text
 FastAPI
+  /health/ready
+    -> dependency/config readiness
+    -> retrieval index readiness
+
   /stt/transcribe
     -> medical ASR
     -> medical text normalization
@@ -36,7 +40,19 @@ FastAPI
     -> PHI/de-identification checks
     -> chunking
     -> embedding/indexing
+
+  /documents/{document_id}
+    -> inspect indexed document metadata
+
+  /documents/{document_id}/chunks
+    -> inspect child chunks/snippets
+
+  DELETE /documents/{document_id}
+    -> admin-protected removal from retrieval index
 ```
+
+Production-facing admin operations require `X-Admin-Token` or bearer auth. Upload
+routes enforce configurable file size and extension limits before parsing.
 
 ## Agent Graph
 
@@ -151,8 +167,10 @@ Current prototype:
 - Lazily reads PubMedQA abstracts/questions from `data/raw/pubmedqa`.
 - Lazily reads VietMed XML transcript segments from `data/raw/multimed`.
 - Builds a persisted parent-child lexical index at `storage/indexes/medical_lexical_index.json`.
-- Searches child chunks first for precision, then retrieves parent chunks for answer context.
+- Uses medical-structure-aware parent chunks, child chunks for precise search, and parent chunks for answer context.
+- Preserves PDF page markers, clinical section headings, bullets, table-like rows, and dosage lines before fallback word-window splitting.
 - Production mode uses Qdrant Cloud hybrid dense+sparse retrieval, OpenAI embeddings, child chunks for search, and parent chunks for answer context.
+- Retrieval fetches more candidates than the final top-k and applies a medical lexical reranker plus MMR diversification before answer generation.
 - Upload/ingest writes new documents into the same index and the agent can cite them immediately.
 
 API-service production settings:
@@ -161,8 +179,13 @@ API-service production settings:
 REQUIRE_API_SERVICES=true
 OPENAI_API_KEY=...
 EMBEDDING_PROVIDER=openai
-OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+OPENAI_EMBEDDING_MODEL=text-embedding-3-large
 RETRIEVAL_BACKEND=qdrant_hybrid
+DENSE_WEIGHT=0.65
+SPARSE_WEIGHT=0.35
+USE_MMR_RERANKING=true
+RERANK_CANDIDATE_MULTIPLIER=4
+MMR_LAMBDA=0.72
 QDRANT_URL=https://YOUR_CLUSTER.qdrant.io
 QDRANT_API_KEY=...
 ```
@@ -191,6 +214,14 @@ Chunking:
 - Parent chunks for answer context.
 - Preserve heading hierarchy and page references.
 - Keep tables and medication dosage blocks intact.
+
+Current implementation:
+
+- Guideline/article/patient-education sections target about 420-word parent chunks and 130-word child chunks.
+- Clinical notes target about 280-word parent chunks and 90-word child chunks.
+- Drug-safety sections such as dosage, contraindications, warnings, adverse reactions, and interactions target about 220-word parent chunks and 75-word child chunks.
+- Heading, paragraph, sentence, bullet, dosage, and table-row boundaries are preferred before fixed word windows.
+- Chunks carry medical metadata including `section_type`, `clinical_tags`, `has_table`, `has_dosage`, and `chunk_role`.
 
 ## Local Dataset Layout
 
@@ -221,8 +252,12 @@ Every response should include:
 - `grounding.unsupported_claims`
 - `trace`
 
-The current `GroundingService` is a heuristic placeholder. Replace it with an
-LLM/NLI claim verifier before serious evaluation.
+`GroundingService` now prefers an LLM claim verifier when
+`USE_LLM_GROUNDING_VERIFIER=true`, can use a local NLI verifier when
+`USE_NLI_GROUNDING_VERIFIER=true`, and falls back to a lexical heuristic only
+when model verification is unavailable. Serious evaluation should still measure
+claim-level support, unsupported claims, citation correctness, and failure cases
+with a domain-reviewed test set.
 
 ## Multimodal Policy
 
@@ -232,6 +267,11 @@ Production multimodal mode uses `VISION_MODEL` through API service:
 - Perform OCR-like text extraction when visible.
 - Feed the observation into the medical agentic RAG graph.
 - Retrieve/cite medical evidence before answering.
+
+The implemented multimodal search path is vision-to-text-to-RAG: the image is
+converted into safe observations first, then those observations are fused with
+the user question and searched against the medical text index. It is not yet a
+CLIP/late-interaction image-vector index over stored visual assets.
 
 Safe prototype tasks:
 

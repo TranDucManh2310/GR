@@ -7,13 +7,13 @@ class Settings(BaseSettings):
     app_name: str = "Medical Voice Multimodal Agentic RAG"
     api_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:5174,http://127.0.0.1:5174,http://localhost:4174,http://127.0.0.1:4174"
-    chat_model: str = "gpt-4.1"
+    chat_model: str = "gpt-5.5"
     llm_provider: str = "openai"
-    vision_model: str = "gpt-4.1"
+    vision_model: str = "gpt-5.5"
     vision_provider: str = "openai"
     stt_model: str = "gpt-4o-transcribe"
     stt_provider: str = "openai"
-    translation_model: str = "gpt-4.1"
+    translation_model: str = "gpt-5.5"
     translation_provider: str = "openai"
     default_stt_language: str = "vi"
     openai_api_key: str = ""
@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     dense_weight: float = 0.65
     sparse_weight: float = 0.35
     retrieval_score_threshold: float = 0.15
+    use_mmr_reranking: bool = True
+    rerank_candidate_multiplier: int = 4
+    mmr_lambda: float = 0.72
     vector_store_path: str = "./storage/faiss"
     qdrant_db_path: str = "./storage/qdrant"
     qdrant_url: str = ""
@@ -67,6 +70,9 @@ class Settings(BaseSettings):
     cache_store_path: str = "./storage/cache/semantic_cache.json"
     audit_log_path: str = "./storage/audit/audit.jsonl"
     admin_token: str = "admin123"
+    max_document_upload_mb: int = 25
+    max_audio_upload_mb: int = 50
+    max_image_upload_mb: int = 10
     max_tool_calls: int = 8
     max_iterations: int = 10
     use_llm_tool_calling: bool = True

@@ -1,6 +1,9 @@
+import base64
+import hmac
 import hashlib
+from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile
 
 from app.agents.guardrails import assess_medical_safety
 from app.agents.graph import build_medical_agent
@@ -9,7 +12,11 @@ from app.schemas import (
     CacheListResponse,
     ChatRequest,
     ChatResponse,
+    DeleteDocumentResponse,
+    DocumentChunksResponse,
+    DocumentDetailResponse,
     DocumentListResponse,
+    DocumentChunk,
     EditCacheRequest,
     FeedbackRequest,
     IngestResponse,
@@ -37,6 +44,52 @@ document_service = DocumentService(retrieval_service=retrieval_service)
 stt_service = SpeechToTextService()
 ingest_service = IngestService(retrieval_service=retrieval_service)
 multimodal_service = MultimodalService(agent=agent)
+
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json"}
+ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4"}
+
+
+def _admin_token_from_header(x_admin_token: str | None, authorization: str | None) -> str | None:
+    if x_admin_token:
+        return x_admin_token
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return None
+
+
+def _require_admin(token: str | None) -> None:
+    expected = settings.admin_token
+    if not expected or not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def _source_type_value(value: object) -> str:
+    raw = str(value or "unknown")
+    return raw if raw in {"guideline", "article", "clinical_note", "patient_education", "radiology_report", "local_policy", "unknown"} else "unknown"
+
+
+async def _read_upload(
+    file: UploadFile,
+    *,
+    max_mb: int,
+    allowed_extensions: set[str] | None = None,
+    required_mime_prefix: str | None = None,
+) -> bytes:
+    filename = file.filename or ""
+    extension = Path(filename).suffix.lower()
+    if allowed_extensions is not None and extension not in allowed_extensions:
+        allowed = ", ".join(sorted(allowed_extensions))
+        raise HTTPException(status_code=415, detail=f"Unsupported file type. Allowed extensions: {allowed}")
+    if required_mime_prefix and not (file.content_type or "").startswith(required_mime_prefix):
+        raise HTTPException(status_code=415, detail=f"Unsupported media type. Expected {required_mime_prefix}*")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    max_bytes = max_mb * 1024 * 1024
+    if len(content) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"Uploaded file is larger than {max_mb} MB")
+    return content
 
 
 @router.get("/status")
@@ -68,6 +121,26 @@ async def api_health() -> dict[str, object]:
     }
 
 
+@router.get("/health/ready")
+async def api_ready(response: Response) -> dict[str, object]:
+    stats = retrieval_service.index_stats()
+    missing: list[str] = []
+    if settings.require_api_services:
+        if not settings.openai_api_key:
+            missing.append("OPENAI_API_KEY")
+        if not settings.qdrant_url:
+            missing.append("QDRANT_URL")
+
+    ready = not missing and stats.get("document_count", 0) > 0
+    if not ready:
+        response.status_code = 503
+    return {
+        "status": "ready" if ready else "not_ready",
+        "missing": missing,
+        "stats": stats,
+    }
+
+
 @router.get("/documents", response_model=DocumentListResponse)
 async def list_documents() -> DocumentListResponse:
     return DocumentListResponse(documents=document_service.list_sources())
@@ -87,11 +160,78 @@ async def index_status() -> dict:
     }
 
 
+@router.post("/safety/triage")
+async def safety_triage(request: ChatRequest) -> dict:
+    return assess_medical_safety(request.message).model_dump(mode="json")
+
+
 @router.post("/documents/rebuild_index")
-async def rebuild_index(admin_token: str = Form(None)) -> dict:
-    if admin_token != settings.admin_token:
-        raise HTTPException(status_code=401, detail="Unauthorized")
+async def rebuild_index(
+    admin_token: str | None = Form(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> dict:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
     return {"status": "rebuilt", "stats": retrieval_service.rebuild_index()}
+
+
+@router.get("/documents/{document_id}", response_model=DocumentDetailResponse)
+async def get_document(document_id: str) -> DocumentDetailResponse:
+    document = retrieval_service.get_document(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return DocumentDetailResponse(
+        id=str(document["id"]),
+        source=str(document.get("source") or "unknown"),
+        source_type=_source_type_value(document.get("source_type")),
+        parent_count=int(document.get("parent_count") or 0),
+        child_count=int(document.get("child_count") or 0),
+        metadata=dict(document.get("metadata") or {}),
+    )
+
+
+@router.get("/documents/{document_id}/chunks", response_model=DocumentChunksResponse)
+async def get_document_chunks(
+    document_id: str,
+    include_content: bool = Query(False),
+) -> DocumentChunksResponse:
+    if not retrieval_service.get_document(document_id):
+        raise HTTPException(status_code=404, detail="Document not found")
+    chunks = [
+        DocumentChunk(
+            id=str(chunk["id"]),
+            parent_id=str(chunk["parent_id"]),
+            document_id=str(chunk["document_id"]),
+            source=str(chunk.get("source") or "unknown"),
+            source_type=_source_type_value(chunk.get("source_type")),
+            section=chunk.get("section"),
+            page=chunk.get("page"),
+            section_type=chunk.get("section_type"),
+            clinical_tags=list(chunk.get("clinical_tags") or []),
+            has_table=bool(chunk.get("has_table")),
+            has_dosage=bool(chunk.get("has_dosage")),
+            chunk_role=chunk.get("chunk_role"),
+            snippet=chunk.get("snippet"),
+            content=chunk.get("content"),
+        )
+        for chunk in retrieval_service.list_document_chunks(document_id, include_content=include_content)
+    ]
+    return DocumentChunksResponse(document_id=document_id, chunks=chunks)
+
+
+@router.delete("/documents/{document_id}", response_model=DeleteDocumentResponse)
+async def delete_document(
+    document_id: str,
+    admin_token: str | None = Query(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> DeleteDocumentResponse:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    deleted = retrieval_service.delete_document(document_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Document not found")
+    audit_service.write_event("document_delete", {"document_id": document_id})
+    return DeleteDocumentResponse(status="deleted", document_id=document_id, deleted=True)
 
 
 @router.get("/pdfs")
@@ -105,7 +245,11 @@ async def transcribe_audio(
     file: UploadFile = File(...),
     target_language: str = Form("en"),
 ) -> TranscriptionResponse:
-    audio_bytes = await file.read()
+    audio_bytes = await _read_upload(
+        file,
+        max_mb=settings.max_audio_upload_mb,
+        allowed_extensions=ALLOWED_AUDIO_EXTENSIONS,
+    )
     try:
         response = await stt_service.transcribe(
             audio_bytes,
@@ -212,9 +356,47 @@ async def multimodal_chat(request: MultimodalChatRequest) -> ChatResponse:
     return response
 
 
+@router.post("/chat/multimodal/upload", response_model=ChatResponse)
+async def multimodal_chat_upload(
+    message: str = Form(...),
+    file: UploadFile = File(...),
+    conversation_id: str | None = Form(None),
+    source_filter: str | None = Form(None),
+    user_role: str | None = Form(None),
+    locale: str = Form("vi-VN"),
+) -> ChatResponse:
+    content = await _read_upload(
+        file,
+        max_mb=settings.max_image_upload_mb,
+        required_mime_prefix="image/",
+    )
+    image_mime_type = file.content_type or "image/png"
+
+    request = MultimodalChatRequest(
+        message=message,
+        image_base64=base64.b64encode(content).decode("ascii"),
+        image_mime_type=image_mime_type,
+        conversation_id=conversation_id,
+        source_filter=source_filter,
+        user_role=user_role,
+        locale=locale,
+    )
+    return await multimodal_chat(request)
+
+
 @router.post("/documents/ingest", response_model=IngestResponse)
-async def ingest_document(file: UploadFile = File(...)) -> IngestResponse:
-    content = await file.read()
+async def ingest_document(
+    file: UploadFile = File(...),
+    admin_token: str | None = Form(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> IngestResponse:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    content = await _read_upload(
+        file,
+        max_mb=settings.max_document_upload_mb,
+        allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
+    )
     response = await ingest_service.ingest(content, filename=file.filename or "document")
     audit_service.write_event(
         "document_ingest",
@@ -233,7 +415,11 @@ async def ingest_session_document(
     file: UploadFile = File(...),
     conversation_id: str = Form(...),
 ) -> IngestResponse:
-    content = await file.read()
+    content = await _read_upload(
+        file,
+        max_mb=settings.max_document_upload_mb,
+        allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
+    )
     filename = file.filename or "session-document"
     session_key = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()[:12]
     digest = hashlib.sha256(content + filename.encode("utf-8")).hexdigest()[:16]
@@ -285,17 +471,36 @@ async def end_session(request: SessionEndRequest) -> dict[str, object]:
 @router.post("/upload_pdf", response_model=IngestResponse)
 async def jrwest_compatible_upload(
     file: UploadFile = File(...),
-    admin_token: str = Form(None),
+    admin_token: str | None = Form(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
 ) -> IngestResponse:
-    if admin_token != settings.admin_token:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    return await ingest_document(file)
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    content = await _read_upload(
+        file,
+        max_mb=settings.max_document_upload_mb,
+        allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
+    )
+    response = await ingest_service.ingest(content, filename=file.filename or "document")
+    audit_service.write_event(
+        "document_ingest",
+        {
+            "filename": file.filename,
+            "document_id": response.document_id,
+            "source_type": response.source_type.value,
+            "chunks_indexed": response.chunks_indexed,
+        },
+    )
+    return response
 
 
 @router.get("/cache", response_model=CacheListResponse)
-async def get_cache(admin_token: str = Query(None)) -> CacheListResponse:
-    if admin_token != settings.admin_token:
-        raise HTTPException(status_code=401, detail="Unauthorized")
+async def get_cache(
+    admin_token: str | None = Query(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> CacheListResponse:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
     return CacheListResponse(cache=cache_service.list_records())
 
 
@@ -311,9 +516,12 @@ async def cache_feedback(request: FeedbackRequest) -> dict[str, str]:
 
 
 @router.post("/cache/edit")
-async def edit_cache(request: EditCacheRequest) -> dict[str, str]:
-    if request.admin_token != settings.admin_token:
-        raise HTTPException(status_code=401, detail="Unauthorized")
+async def edit_cache(
+    request: EditCacheRequest,
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> dict[str, str]:
+    _require_admin(request.admin_token or _admin_token_from_header(x_admin_token, authorization))
     if not cache_service.edit_response(request.cache_id, request.new_answer):
         raise HTTPException(status_code=404, detail="Cache ID not found")
     audit_service.write_event("cache_edit", {"cache_id": request.cache_id})

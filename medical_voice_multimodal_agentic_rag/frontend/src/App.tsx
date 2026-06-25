@@ -12,11 +12,13 @@ import {
   FileText,
   HeartPulse,
   Home,
+  Image,
   Languages,
   Loader2,
   Lock,
   MessageSquare,
   Mic,
+  RefreshCw,
   Search,
   Send,
   Settings2,
@@ -28,6 +30,7 @@ import {
   Trash2,
   Upload,
   User,
+  X,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -63,6 +66,7 @@ type ChatMessage = {
   grounding?: Record<string, unknown>;
   trace?: Record<string, unknown>;
   cacheId?: string | null;
+  attachmentName?: string;
 };
 
 type DocumentSource = {
@@ -70,6 +74,32 @@ type DocumentSource = {
   name: string;
   source_type: string;
   indexed: boolean;
+  path?: string;
+};
+
+type DocumentDetail = {
+  id: string;
+  source: string;
+  source_type: string;
+  parent_count: number;
+  child_count: number;
+  metadata: Record<string, unknown>;
+};
+
+type DocumentChunk = {
+  id: string;
+  parent_id: string;
+  document_id: string;
+  source: string;
+  source_type: string;
+  section?: string;
+  page?: number;
+  section_type?: string;
+  clinical_tags?: string[];
+  has_table?: boolean;
+  has_dosage?: boolean;
+  chunk_role?: string;
+  snippet?: string;
 };
 
 type SttResponse = {
@@ -308,10 +338,17 @@ function useMedicalAppState() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [adminToken, setAdminToken] = useState("");
   const [isUploading, setIsUploading] = useState(false);
+  const [isRefreshingDocuments, setIsRefreshingDocuments] = useState(false);
+  const [selectedDocument, setSelectedDocument] = useState<DocumentDetail | null>(null);
+  const [selectedDocumentChunks, setSelectedDocumentChunks] = useState<DocumentChunk[]>([]);
+  const [isLoadingDocument, setIsLoadingDocument] = useState(false);
+  const [deletingDocumentId, setDeletingDocumentId] = useState("");
   const [sessionUploadFile, setSessionUploadFile] = useState<File | null>(null);
   const [sessionDocuments, setSessionDocuments] = useState<DocumentSource[]>([]);
   const [isSessionUploading, setIsSessionUploading] = useState(false);
   const [isEndingSession, setIsEndingSession] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState("");
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -333,18 +370,36 @@ function useMedicalAppState() {
   const sttEntities = sttResult?.clinical_entities || sttResult?.entities || [];
 
   async function fetchDocuments() {
+    setIsRefreshingDocuments(true);
     try {
       const response = await fetch(`${API_BASE_URL}/documents`);
       const data = await response.json();
       setDocuments(Array.isArray(data.documents) ? data.documents : []);
     } catch {
       setDocuments([]);
+    } finally {
+      setIsRefreshingDocuments(false);
     }
+  }
+
+  function adminRequestHeaders(): HeadersInit {
+    return adminToken.trim() ? { "X-Admin-Token": adminToken.trim() } : {};
   }
 
   useEffect(() => {
     void fetchDocuments();
   }, []);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreviewUrl("");
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(imageFile);
+    setImagePreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [imageFile]);
 
   useEffect(() => {
     if (!isRecording) return undefined;
@@ -365,7 +420,12 @@ function useMedicalAppState() {
 
   async function sendChat() {
     if (!query.trim() || isLoading) return;
-    const userMessage: ChatMessage = { role: "user", content: query.trim() };
+    const questionText = query.trim();
+    const userMessage: ChatMessage = {
+      role: "user",
+      content: questionText,
+      attachmentName: imageFile?.name,
+    };
     const nextMessages = [...messages, userMessage];
     setMessages(nextMessages);
     setSelectedIndex(nextMessages.length - 1);
@@ -373,20 +433,38 @@ function useMedicalAppState() {
     setError("");
     setIsLoading(true);
     setRagStatus("processing");
-    setRagStatusMessage("Running safety routing, retrieval, grounding, and answer generation.");
+    setRagStatusMessage(
+      imageFile
+        ? "Running vision analysis, safety routing, retrieval, grounding, and answer generation."
+        : "Running safety routing, retrieval, grounding, and answer generation.",
+    );
 
     try {
-      const response = await fetch(`${API_BASE_URL}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: userMessage.content,
-          conversation_id: conversationId,
-          source_filter: selectedSource === "All" ? null : selectedSource,
-          user_role: "clinician",
-          locale: "vi-VN",
-        }),
-      });
+      let response: Response;
+      if (imageFile) {
+        const formData = new FormData();
+        formData.append("message", questionText);
+        formData.append("file", imageFile);
+        formData.append("conversation_id", conversationId);
+        if (selectedSource !== "All") {
+          formData.append("source_filter", selectedSource);
+        }
+        formData.append("user_role", "clinician");
+        formData.append("locale", "vi-VN");
+        response = await fetch(`${API_BASE_URL}/chat/multimodal/upload`, { method: "POST", body: formData });
+      } else {
+        response = await fetch(`${API_BASE_URL}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: questionText,
+            conversation_id: conversationId,
+            source_filter: selectedSource === "All" ? null : selectedSource,
+            user_role: "clinician",
+            locale: "vi-VN",
+          }),
+        });
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not send the question.");
       const assistantMessage: ChatMessage = {
@@ -400,6 +478,7 @@ function useMedicalAppState() {
       };
       setMessages([...nextMessages, assistantMessage]);
       setSelectedIndex(nextMessages.length);
+      setImageFile(null);
       setRagStatus("complete");
       setRagStatusMessage("Retrieval, grounding check, and response completed.");
     } catch (chatError) {
@@ -422,9 +501,13 @@ function useMedicalAppState() {
     try {
       const formData = new FormData();
       formData.append("file", uploadFile);
-      formData.append("admin_token", adminToken);
-      const response = await fetch(`${API_BASE_URL}/upload_pdf`, { method: "POST", body: formData });
-      if (!response.ok) throw new Error("Document upload failed.");
+      const response = await fetch(`${API_BASE_URL}/documents/ingest`, {
+        method: "POST",
+        headers: adminRequestHeaders(),
+        body: formData,
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.detail || "Document upload failed.");
       setUploadFile(null);
       await fetchDocuments();
       setRagStatus("complete");
@@ -436,6 +519,59 @@ function useMedicalAppState() {
       setRagStatusMessage("Could not update documents.");
     } finally {
       setIsUploading(false);
+    }
+  }
+
+  async function loadDocumentDetail(documentId: string) {
+    if (!documentId) return;
+    setIsLoadingDocument(true);
+    setError("");
+    try {
+      const [detailResponse, chunksResponse] = await Promise.all([
+        fetch(`${API_BASE_URL}/documents/${encodeURIComponent(documentId)}`),
+        fetch(`${API_BASE_URL}/documents/${encodeURIComponent(documentId)}/chunks`),
+      ]);
+      const detail = await detailResponse.json();
+      const chunks = await chunksResponse.json();
+      if (!detailResponse.ok) throw new Error(detail.detail || "Could not load document detail.");
+      if (!chunksResponse.ok) throw new Error(chunks.detail || "Could not load document chunks.");
+      setSelectedDocument(detail);
+      setSelectedDocumentChunks(Array.isArray(chunks.chunks) ? chunks.chunks : []);
+    } catch (detailError) {
+      const errorMessage = detailError instanceof Error ? detailError.message : "Could not load document detail.";
+      setSelectedDocument(null);
+      setSelectedDocumentChunks([]);
+      setError(errorMessage);
+    } finally {
+      setIsLoadingDocument(false);
+    }
+  }
+
+  async function deleteDocument(documentId: string) {
+    if (!documentId || !adminToken.trim() || deletingDocumentId) return;
+    const shouldDelete = window.confirm("Delete this indexed document from the retrieval corpus?");
+    if (!shouldDelete) return;
+    setDeletingDocumentId(documentId);
+    setError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/documents/${encodeURIComponent(documentId)}`, {
+        method: "DELETE",
+        headers: adminRequestHeaders(),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.detail || "Could not delete document.");
+      if (selectedDocument?.id === documentId) {
+        setSelectedDocument(null);
+        setSelectedDocumentChunks([]);
+      }
+      await fetchDocuments();
+      setRagStatus("complete");
+      setRagStatusMessage("Document was removed from the retrieval corpus.");
+    } catch (deleteError) {
+      const errorMessage = deleteError instanceof Error ? deleteError.message : "Could not delete document.";
+      setError(errorMessage);
+    } finally {
+      setDeletingDocumentId("");
     }
   }
 
@@ -498,6 +634,7 @@ function useMedicalAppState() {
       setSessionUploadFile(null);
       setSessionDocuments([]);
       setQuery("");
+      setImageFile(null);
       setRagStatus("ready");
       setRagStatusMessage("Session ended. Temporary documents were removed and a new session is ready.");
       await fetchDocuments();
@@ -562,6 +699,20 @@ function useMedicalAppState() {
     setRagStatus("ready");
     setRagStatusMessage("Transcript is ready in the Agentic RAG question box.");
     navigate("/rag");
+  }
+
+  function handleImageChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] || null;
+    if (file && !file.type.startsWith("image/")) {
+      setError("Please attach an image file for multimodal search.");
+      event.target.value = "";
+      return;
+    }
+    setImageFile(file);
+  }
+
+  function clearImage() {
+    setImageFile(null);
   }
 
   function handleAudioChange(event: ChangeEvent<HTMLInputElement>) {
@@ -671,7 +822,9 @@ function useMedicalAppState() {
   return {
     conversationId, documents, selectedSource, setSelectedSource, sourceOptions, query, setQuery, messages, selectedIndex, setSelectedIndex,
     selectedMessage, citations, traceEntries, ragStatus, ragStatusMessage, isLoading, sendChat, submitFeedback,
+    imageFile, imagePreviewUrl, handleImageChange, clearImage,
     uploadFile, setUploadFile, adminToken, setAdminToken, isUploading, uploadDocument,
+    isRefreshingDocuments, selectedDocument, selectedDocumentChunks, isLoadingDocument, deletingDocumentId, fetchDocuments, loadDocumentDetail, deleteDocument,
     sessionUploadFile, setSessionUploadFile, sessionDocuments, isSessionUploading, uploadSessionDocument, isEndingSession, endSession,
     audioFile, isRecording, recordingSeconds, sttResult, sttStatus,
     sttStatusMessage, isTranscribing, copied, sttBestText, sttEntities, transcribeAudio, copyTranscript, sendTranscriptToRag,
@@ -832,6 +985,24 @@ function RagPage({ state }: { state: AppState }) {
               {state.isLoading ? "Running" : "Search"}
             </Button>
           </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-dashed bg-background px-3 py-2 text-sm text-muted-foreground hover:border-primary/50 hover:text-primary">
+              <Image className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{state.imageFile?.name || "Attach medical image or document screenshot"}</span>
+              <input className="hidden" type="file" accept="image/*" onChange={state.handleImageChange} />
+            </label>
+            {state.imageFile && (
+              <Button variant="outline" onClick={state.clearImage} className="h-12 sm:w-12">
+                <X className="h-4 w-4" />
+                <span className="sm:hidden">Remove image</span>
+              </Button>
+            )}
+          </div>
+          {state.imagePreviewUrl && (
+            <div className="mt-3 overflow-hidden rounded-lg border bg-muted/30">
+              <img src={state.imagePreviewUrl} alt="Attached medical input preview" className="max-h-56 w-full object-contain" />
+            </div>
+          )}
         </CardContent>
       </Card>
       <div className="mx-auto mb-8 flex max-w-4xl flex-wrap justify-center gap-2">
@@ -905,6 +1076,7 @@ function RagPage({ state }: { state: AppState }) {
                   </button>
                   <button className={cn("min-w-0 flex-1 rounded-xl border bg-surface p-4 text-left text-sm shadow-sm", message.role === "user" && "border-primary bg-primary text-primary-foreground", state.selectedIndex === index && message.role === "assistant" && "border-primary shadow-card")} onClick={() => state.setSelectedIndex(index)}>
                     <span className="whitespace-pre-wrap">{message.content}</span>
+                    {message.role === "user" && message.attachmentName && <small className="mt-2 flex items-center gap-1 opacity-80"><Image className="h-3 w-3" /> {message.attachmentName}</small>}
                     {message.role === "assistant" && (message.citations?.length || 0) > 0 && <small className="mt-2 block text-muted-foreground">{message.citations?.length} citation(s)</small>}
                   </button>
                 </div>
@@ -951,14 +1123,62 @@ function DocumentsPage({ state }: { state: AppState }) {
       </PageHeading>
       <section className="mx-auto grid max-w-screen-xl gap-6 lg:grid-cols-[1.2fr_0.8fr] xl:max-w-screen-2xl xl:grid-cols-[1.35fr_0.65fr]">
         <Card>
-          <CardHeader className="p-4 sm:p-6 lg:p-8 lg:pb-4"><CardTitle className="flex items-center gap-2"><Database className="h-5 w-5 text-primary" /> Indexed Sources</CardTitle></CardHeader>
-          <CardContent className="grid max-h-[520px] gap-3 overflow-auto p-4 pt-0 sm:p-6 sm:pt-0 lg:p-8 lg:pt-0">
-            {state.documents.length === 0 ? <div className="rounded-xl border border-dashed py-14 text-center text-sm text-muted-foreground">No documents returned from backend.</div> : state.documents.map((doc) => (
-              <article className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3 rounded-lg border p-4" key={doc.id}>
-                <FileText className="h-5 w-5 text-primary" />
-                <div><strong className="block truncate">{doc.name}</strong><span className="text-xs text-muted-foreground">{doc.source_type} - {doc.indexed ? "indexed" : "raw"}</span></div>
-              </article>
-            ))}
+          <CardHeader className="flex flex-row items-center justify-between gap-3 p-4 sm:p-6 lg:p-8 lg:pb-4">
+            <CardTitle className="flex items-center gap-2"><Database className="h-5 w-5 text-primary" /> Indexed Sources</CardTitle>
+            <Button variant="outline" size="sm" onClick={() => void state.fetchDocuments()} disabled={state.isRefreshingDocuments}>
+              {state.isRefreshingDocuments ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              Refresh
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-5 p-4 pt-0 sm:p-6 sm:pt-0 lg:p-8 lg:pt-0">
+            <div className="grid max-h-[360px] gap-3 overflow-auto">
+              {state.documents.length === 0 ? <div className="rounded-xl border border-dashed py-14 text-center text-sm text-muted-foreground">No documents returned from backend.</div> : state.documents.map((doc) => (
+                <article className="grid gap-3 rounded-lg border p-4 sm:grid-cols-[24px_minmax(0,1fr)_auto]" key={doc.id}>
+                  <FileText className="h-5 w-5 text-primary" />
+                  <button className="min-w-0 text-left" onClick={() => doc.indexed && void state.loadDocumentDetail(doc.id)} disabled={!doc.indexed}>
+                    <strong className="block truncate">{doc.name}</strong>
+                    <span className="text-xs text-muted-foreground">{doc.source_type} - {doc.indexed ? "indexed" : "raw"}</span>
+                  </button>
+                  <div className="flex gap-2 sm:justify-end">
+                    <Button variant="outline" size="sm" onClick={() => void state.loadDocumentDetail(doc.id)} disabled={!doc.indexed || state.isLoadingDocument}>Inspect</Button>
+                    <Button variant="destructive" size="sm" onClick={() => void state.deleteDocument(doc.id)} disabled={!doc.indexed || !state.adminToken || state.deletingDocumentId === doc.id}>
+                      {state.deletingDocumentId === doc.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="rounded-lg border bg-muted/30 p-4">
+              <h3 className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold"><ClipboardList className="h-4 w-4 text-primary" /> Document Detail</h3>
+              {state.isLoadingDocument ? (
+                <p className="text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading document metadata...</p>
+              ) : !state.selectedDocument ? (
+                <p className="text-sm text-muted-foreground">Select an indexed source to inspect metadata and chunking.</p>
+              ) : (
+                <div className="space-y-4">
+                  <dl className="grid gap-2 text-sm sm:grid-cols-[110px_1fr]">
+                    <dt className="text-muted-foreground">Document ID</dt><dd className="break-all font-mono text-xs">{state.selectedDocument.id}</dd>
+                    <dt className="text-muted-foreground">Source</dt><dd className="break-words">{state.selectedDocument.source}</dd>
+                    <dt className="text-muted-foreground">Type</dt><dd>{state.selectedDocument.source_type}</dd>
+                    <dt className="text-muted-foreground">Parents</dt><dd>{state.selectedDocument.parent_count}</dd>
+                    <dt className="text-muted-foreground">Children</dt><dd>{state.selectedDocument.child_count}</dd>
+                  </dl>
+                  <div className="grid max-h-48 gap-2 overflow-auto">
+                    {state.selectedDocumentChunks.slice(0, 8).map((chunk) => (
+                      <article className="rounded-md border bg-background p-3 text-xs" key={chunk.id}>
+                        <strong className="block truncate">{chunk.section || chunk.source}</strong>
+                        <span className="mt-1 block text-muted-foreground">
+                          {[chunk.section_type, chunk.chunk_role, chunk.page ? `page ${chunk.page}` : "", chunk.has_dosage ? "dosage" : "", chunk.has_table ? "structured" : ""].filter(Boolean).join(" - ") || "clinical_context"}
+                        </span>
+                        {(chunk.clinical_tags?.length || 0) > 0 && <span className="mt-1 block text-primary">{chunk.clinical_tags?.join(", ")}</span>}
+                        <p className="mt-1 leading-relaxed text-muted-foreground">{chunk.snippet || "No snippet."}</p>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
         <Card>

@@ -28,7 +28,7 @@ class DocumentService:
             seen.add(source_key)
             sources.append(
                 DocumentSource(
-                    id=source_key,
+                    id=str(document.get("id") or source_key),
                     name=source,
                     source_type=self._source_type(document.get("source_type")),
                     indexed=True,

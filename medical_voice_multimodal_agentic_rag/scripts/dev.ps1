@@ -10,8 +10,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $backend = Join-Path $root "backend"
 $frontend = Join-Path $root "frontend"
+$projectPython = Join-Path $env:USERPROFILE "miniconda3\envs\medical-agentic-rag\python.exe"
+
+if ($PythonExe -eq "python" -and (Test-Path $projectPython)) {
+  $PythonExe = $projectPython
+}
 
 Write-Host "Starting Medical Agentic RAG backend on port $BackendPort..."
+Write-Host "Using Python: $PythonExe"
 $backendArgs = @("-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "$BackendPort")
 if ($Reload) {
   $backendArgs += "--reload"

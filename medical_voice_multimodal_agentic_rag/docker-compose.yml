@@ -2,20 +2,27 @@ services:
   backend:
     build:
       context: ./backend
+    env_file:
+      - ./backend/.env
     environment:
-      REQUIRE_API_SERVICES: "false"
       CORS_ORIGINS: "http://localhost:5174,http://127.0.0.1:5174,http://localhost:4174,http://127.0.0.1:4174"
     ports:
       - "8090:8090"
     volumes:
       - ./storage:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=5)"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
 
   frontend:
     build:
       context: ./frontend
-    environment:
-      VITE_MEDICAL_API_BASE_URL: "http://127.0.0.1:8090/api/v1"
+      args:
+        VITE_MEDICAL_API_BASE_URL: "${VITE_MEDICAL_API_BASE_URL:-http://127.0.0.1:8090/api/v1}"
     ports:
-      - "5174:5174"
+      - "5174:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy

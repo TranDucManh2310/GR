@@ -163,7 +163,7 @@ class FeedbackRequest(BaseModel):
 
 
 class EditCacheRequest(BaseModel):
-    admin_token: str
+    admin_token: str | None = None
     cache_id: str
     new_answer: str
 
@@ -191,3 +191,40 @@ class DocumentSource(BaseModel):
 
 class DocumentListResponse(BaseModel):
     documents: list[DocumentSource] = Field(default_factory=list)
+
+
+class DocumentDetailResponse(BaseModel):
+    id: str
+    source: str
+    source_type: SourceType = SourceType.unknown
+    parent_count: int = 0
+    child_count: int = 0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class DocumentChunk(BaseModel):
+    id: str
+    parent_id: str
+    document_id: str
+    source: str
+    source_type: SourceType = SourceType.unknown
+    section: str | None = None
+    page: int | None = None
+    section_type: str | None = None
+    clinical_tags: list[str] = Field(default_factory=list)
+    has_table: bool = False
+    has_dosage: bool = False
+    chunk_role: str | None = None
+    snippet: str | None = None
+    content: str | None = None
+
+
+class DocumentChunksResponse(BaseModel):
+    document_id: str
+    chunks: list[DocumentChunk] = Field(default_factory=list)
+
+
+class DeleteDocumentResponse(BaseModel):
+    status: str
+    document_id: str
+    deleted: bool

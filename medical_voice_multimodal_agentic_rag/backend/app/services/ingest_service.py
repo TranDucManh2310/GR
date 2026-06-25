@@ -1,4 +1,5 @@
 import hashlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -103,10 +104,10 @@ class IngestService:
         try:
             reader = pypdf.PdfReader(io.BytesIO(content))
             pages: list[str] = []
-            for page in reader.pages:
+            for page_number, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text() or ""
                 if page_text.strip():
-                    pages.append(page_text)
+                    pages.append(f"[PAGE {page_number}]\n{page_text.strip()}")
             text = "\n\n".join(pages)
             if not text.strip():
                 warnings.append(
@@ -120,7 +121,9 @@ class IngestService:
 
     def _strip_binary_noise(self, text: str) -> str:
         printable = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in text)
-        return " ".join(printable.split())
+        printable = re.sub(r"[ \t]+", " ", printable)
+        printable = re.sub(r"\n{3,}", "\n\n", printable)
+        return "\n".join(line.strip() for line in printable.splitlines()).strip()
 
     def _infer_source_type(self, filename: str) -> SourceType:
         name = filename.lower()

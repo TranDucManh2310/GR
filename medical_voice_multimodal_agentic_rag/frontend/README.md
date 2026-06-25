@@ -16,8 +16,11 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-The frontend defaults to `http://localhost:8090/api/v1`. Override with
+The frontend defaults to `http://127.0.0.1:8090/api/v1`. Override with
 `VITE_MEDICAL_API_BASE_URL` if the FastAPI backend runs elsewhere.
+
+Docker builds the React app as static assets and serves it with Nginx on port
+`5174` through the root `docker-compose.yml`.
 
 ## UI Copy Changes
 

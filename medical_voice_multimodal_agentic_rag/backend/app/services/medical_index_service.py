@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
@@ -50,6 +51,46 @@ STOPWORDS = {
     "your",
 }
 
+PAGE_MARKER_RE = re.compile(r"^\[PAGE\s+(\d+)\]$", re.IGNORECASE)
+
+MEDICAL_SECTION_ALIASES = {
+    "abstract": ("abstract", "summary", "tom tat"),
+    "chief_complaint": ("chief complaint", "presenting complaint", "ly do vao vien"),
+    "history": ("history", "medical history", "past medical history", "hpi", "tien su", "benh su"),
+    "symptoms": ("symptoms", "clinical signs", "signs and symptoms", "trieu chung", "dau hieu"),
+    "assessment": ("assessment", "impression", "nhan dinh", "danh gia"),
+    "diagnosis": ("diagnosis", "differential diagnosis", "chan doan", "chan doan phan biet"),
+    "indications": ("indications", "uses", "chi dinh"),
+    "contraindications": ("contraindications", "do not use", "chong chi dinh"),
+    "dosage": ("dosage", "dose", "dosing", "administration", "posology", "lieu dung", "cach dung"),
+    "warnings": ("warnings", "precautions", "boxed warning", "canh bao", "than trong"),
+    "adverse_reactions": ("adverse reactions", "side effects", "tac dung phu", "phan ung co hai"),
+    "drug_interactions": ("drug interactions", "interactions", "tuong tac thuoc"),
+    "labs": ("laboratory", "lab tests", "xet nghiem", "can lam sang"),
+    "imaging": ("imaging", "radiology", "ct", "mri", "xray", "x-quang", "chan doan hinh anh"),
+    "treatment": ("treatment", "management", "therapy", "dieu tri", "xu tri"),
+    "emergency": ("emergency", "urgent", "red flags", "cap cuu", "dau hieu nguy hiem"),
+    "follow_up": ("follow-up", "monitoring", "theo doi", "tai kham"),
+    "patient_education": ("patient education", "counseling", "giao duc benh nhan", "tu van"),
+    "plan": ("plan", "care plan", "ke hoach"),
+}
+
+DRUG_SAFETY_SECTION_TYPES = {
+    "contraindications",
+    "dosage",
+    "warnings",
+    "adverse_reactions",
+    "drug_interactions",
+}
+
+TABLE_OR_LIST_RE = re.compile(r"^\s*(?:[-*+•]|[0-9]+[.)]|[A-Za-z]\)|\|)")
+DOSAGE_RE = re.compile(
+    r"\b(?:\d+(?:[.,]\d+)?\s*(?:mg|mcg|g|kg|ml|l|iu|units?|tablet|tab|capsule|cap|"
+    r"microgram|milligram|gram|mmol|mEq|%)|q\d+h|bid|tid|qid|prn|iv|im|sc|po)\b",
+    re.IGNORECASE,
+)
+LAB_VALUE_RE = re.compile(r"\b(?:hb|hba1c|wbc|rbc|platelet|creatinine|egfr|alt|ast|crp|glucose)\b", re.IGNORECASE)
+
 
 class MedicalLexicalIndexService:
     """Small local parent-child retrieval index.
@@ -58,7 +99,7 @@ class MedicalLexicalIndexService:
     engine before FAISS/Qdrant and embedding models are introduced.
     """
 
-    INDEX_VERSION = 2
+    INDEX_VERSION = 3
 
     def __init__(
         self,
@@ -220,6 +261,11 @@ class MedicalLexicalIndexService:
             "citation": self._citation(parent, snippet),
             "score": 0.5,
             "matched_terms": [],
+            "section_type": parent.get("metadata", {}).get("section_type"),
+            "clinical_tags": parent.get("metadata", {}).get("clinical_tags", []),
+            "has_table": parent.get("metadata", {}).get("has_table", False),
+            "has_dosage": parent.get("metadata", {}).get("has_dosage", False),
+            "chunk_role": parent.get("metadata", {}).get("chunk_role"),
         }
 
     def upsert_document(
@@ -257,6 +303,43 @@ class MedicalLexicalIndexService:
 
     def list_documents(self) -> list[dict[str, Any]]:
         return list(self.load_or_build()["documents"].values())
+
+    def get_document(self, document_id: str) -> dict[str, Any] | None:
+        index = self.load_or_build()
+        document = index["documents"].get(document_id)
+        if not document:
+            return None
+        child_count = sum(1 for child in index["child_chunks"] if child["document_id"] == document_id)
+        return {
+            **document,
+            "child_count": child_count,
+        }
+
+    def list_document_chunks(self, document_id: str, include_content: bool = False) -> list[dict[str, Any]]:
+        index = self.load_or_build()
+        chunks: list[dict[str, Any]] = []
+        for child in index["child_chunks"]:
+            if child["document_id"] != document_id:
+                continue
+            item = {
+                "id": child["id"],
+                "parent_id": child["parent_id"],
+                "document_id": child["document_id"],
+                "source": child["source"],
+                "source_type": child["source_type"],
+                "section": child.get("section"),
+                "page": child.get("page"),
+                "section_type": child.get("section_type"),
+                "clinical_tags": child.get("clinical_tags", []),
+                "has_table": child.get("has_table", False),
+                "has_dosage": child.get("has_dosage", False),
+                "chunk_role": child.get("chunk_role"),
+                "snippet": child.get("snippet"),
+            }
+            if include_content:
+                item["content"] = child.get("content")
+            chunks.append(item)
+        return chunks
 
     def delete_document(self, document_id: str) -> bool:
         index = self.load_or_build()
@@ -337,7 +420,10 @@ class MedicalLexicalIndexService:
             ):
                 self._index = loaded
                 return loaded
-        return self.rebuild()
+        self.rebuild()
+        if self._index is None:
+            self._index = self._empty_index()
+        return self._index
 
     def _seed_documents(self) -> list[dict[str, Any]]:
         documents: list[dict[str, Any]] = []
@@ -533,53 +619,88 @@ class MedicalLexicalIndexService:
         metadata: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         metadata = metadata or {}
-        parent_texts = self._split_parent_sections(text)
+        parent_blocks = self._split_parent_sections(text, source_type=source_type)
         parents: list[dict[str, Any]] = []
-        for index, parent_text in enumerate(parent_texts):
+        for index, parent_block in enumerate(parent_blocks):
+            parent_text = parent_block["content"]
+            section_title = parent_block.get("section_title")
+            section_label = section_prefix
+            if section_title:
+                section_label = f"{section_prefix} / {section_title}"
+            if parent_block.get("part_count", 1) > 1:
+                section_label = f"{section_label} / part {parent_block['part_index'] + 1}"
             parent_id = self._stable_id(f"{document_id}:parent:{index}:{parent_text[:80]}")
+            parent_metadata = {
+                **metadata,
+                "chunking_strategy": "medical_structure_parent_child",
+                "section_type": parent_block.get("section_type", "general"),
+                "clinical_tags": parent_block.get("clinical_tags", []),
+                "has_table": parent_block.get("has_table", False),
+                "has_dosage": parent_block.get("has_dosage", False),
+                "chunk_role": parent_block.get("chunk_role", "clinical_context"),
+            }
             parents.append(
                 {
                     "id": parent_id,
                     "document_id": document_id,
                     "source": source,
                     "source_type": source_type,
-                    "section": section_prefix if len(parent_texts) == 1 else f"{section_prefix} / part {index + 1}",
-                    "page": metadata.get("page"),
+                    "section": section_label,
+                    "page": parent_block.get("page") or metadata.get("page"),
                     "content": parent_text,
-                    "metadata": metadata,
+                    "metadata": parent_metadata,
                 }
             )
         return parents
 
-    def _split_parent_sections(self, text: str) -> list[str]:
-        cleaned = re.sub(r"\s+", " ", text).strip()
+    def _split_parent_sections(self, text: str, source_type: str = "unknown") -> list[dict[str, Any]]:
+        cleaned = self._normalize_text_for_chunking(text)
         if not cleaned:
             return []
-        words = cleaned.split()
-        parent_size = 320
-        overlap = 60
-        parents: list[str] = []
-        step = parent_size - overlap
-        for start in range(0, len(words), step):
-            window = words[start : start + parent_size]
-            if window:
-                parents.append(" ".join(window))
-            if start + parent_size >= len(words):
-                break
-        return parents or [cleaned]
+        parent_blocks: list[dict[str, Any]] = []
+        for section in self._split_medical_sections(cleaned):
+            profile = self._chunk_profile(source_type, section["section_type"])
+            windows = self._pack_semantic_windows(
+                section["content"],
+                max_words=profile["parent_size"],
+                overlap_words=profile["parent_overlap"],
+            )
+            part_count = len(windows)
+            for part_index, window in enumerate(windows):
+                clinical_tags = self._clinical_tags(window, section["section_type"])
+                has_dosage = self._has_dosage(window)
+                has_table = self._has_table_or_list(window)
+                chunk_role = "drug_safety" if section["section_type"] in DRUG_SAFETY_SECTION_TYPES or has_dosage else "clinical_context"
+                parent_blocks.append(
+                    {
+                        "content": window,
+                        "section_title": section.get("section_title"),
+                        "section_type": section["section_type"],
+                        "page": section.get("page"),
+                        "clinical_tags": clinical_tags,
+                        "has_table": has_table,
+                        "has_dosage": has_dosage,
+                        "chunk_role": chunk_role,
+                        "part_index": part_index,
+                        "part_count": part_count,
+                    }
+                )
+        return parent_blocks
 
     def _make_child_chunks(self, parent: dict[str, Any]) -> list[dict[str, Any]]:
-        words = parent["content"].split()
-        child_size = 110
-        overlap = 25
-        step = child_size - overlap
         chunks: list[dict[str, Any]] = []
-        for index, start in enumerate(range(0, len(words), step)):
-            child_words = words[start : start + child_size]
-            if not child_words:
-                continue
-            content = " ".join(child_words)
+        section_type = parent.get("metadata", {}).get("section_type", "general")
+        profile = self._chunk_profile(parent.get("source_type", "unknown"), section_type)
+        child_texts = self._pack_semantic_windows(
+            parent["content"],
+            max_words=profile["child_size"],
+            overlap_words=profile["child_overlap"],
+        )
+        for index, content in enumerate(child_texts):
             child_id = self._stable_id(f"{parent['id']}:child:{index}:{content[:80]}")
+            clinical_tags = self._clinical_tags(content, section_type)
+            has_dosage = self._has_dosage(content) or parent.get("metadata", {}).get("has_dosage", False)
+            has_table = self._has_table_or_list(content) or parent.get("metadata", {}).get("has_table", False)
             chunks.append(
                 {
                     "id": child_id,
@@ -588,14 +709,262 @@ class MedicalLexicalIndexService:
                     "source": parent["source"],
                     "source_type": parent["source_type"],
                     "section": parent["section"],
+                    "page": parent.get("page"),
+                    "section_type": section_type,
+                    "clinical_tags": sorted(set([*parent.get("metadata", {}).get("clinical_tags", []), *clinical_tags])),
+                    "has_table": has_table,
+                    "has_dosage": has_dosage,
+                    "chunk_role": "drug_safety_child" if section_type in DRUG_SAFETY_SECTION_TYPES or has_dosage else "clinical_context_child",
                     "snippet": content[:420],
                     "content": content,
                     "tokens": self._tokens(content),
                 }
             )
-            if start + child_size >= len(words):
-                break
         return chunks
+
+    def _split_medical_sections(self, text: str) -> list[dict[str, Any]]:
+        lines = [line.rstrip() for line in text.splitlines()]
+        sections: list[dict[str, Any]] = []
+        current_lines: list[str] = []
+        current_title: str | None = None
+        current_type = "general"
+        current_page: int | None = None
+
+        def flush() -> None:
+            nonlocal current_lines
+            content = "\n".join(line for line in current_lines if line.strip()).strip()
+            if content:
+                sections.append(
+                    {
+                        "section_title": current_title,
+                        "section_type": current_type,
+                        "page": current_page,
+                        "content": content,
+                    }
+                )
+            current_lines = []
+
+        for raw_line in lines:
+            line = raw_line.strip()
+            if not line:
+                if current_lines and current_lines[-1] != "":
+                    current_lines.append("")
+                continue
+
+            page_match = PAGE_MARKER_RE.match(line)
+            if page_match:
+                flush()
+                current_page = int(page_match.group(1))
+                current_title = None
+                current_type = "general"
+                continue
+
+            inline_heading = self._split_inline_heading(line)
+            if inline_heading:
+                heading, remainder = inline_heading
+                if current_lines:
+                    flush()
+                current_title = heading
+                current_type = self._section_type(heading)
+                if remainder:
+                    current_lines.append(remainder)
+                continue
+
+            if self._looks_like_heading(line):
+                if current_lines:
+                    flush()
+                current_title = line.rstrip(":")
+                current_type = self._section_type(current_title)
+                continue
+
+            current_lines.append(line)
+
+        flush()
+        if sections:
+            return sections
+        return [{"section_title": None, "section_type": "general", "page": None, "content": text}]
+
+    def _looks_like_heading(self, line: str) -> bool:
+        compact = line.strip()
+        words = compact.split()
+        if not compact or len(words) > 14:
+            return False
+        lower = self._fold_text(compact).rstrip(":")
+        if compact.endswith(":"):
+            return True
+        if re.match(r"^(\d+(\.\d+)*[.)]?|[ivxlcdm]+[.)]?)\s+", lower):
+            return True
+        return self._section_type(lower) != "general" or compact.isupper()
+
+    def _pack_semantic_windows(self, text: str, max_words: int, overlap_words: int) -> list[str]:
+        units = self._split_semantic_units(text)
+        chunks: list[str] = []
+        current_units: list[str] = []
+        current_word_count = 0
+
+        for unit in units:
+            unit_words = unit.split()
+            if not unit_words:
+                continue
+            if len(unit_words) > max_words:
+                if current_units:
+                    chunks.append(self._join_units(current_units))
+                    current_units = self._tail_units_for_overlap(current_units, overlap_words)
+                    current_word_count = self._unit_word_count(current_units)
+                chunks.extend(self._word_windows(unit_words, max_words, overlap_words))
+                current_units = []
+                current_word_count = 0
+                continue
+            if current_units and current_word_count + len(unit_words) > max_words:
+                chunks.append(self._join_units(current_units))
+                current_units = self._tail_units_for_overlap(current_units, overlap_words)
+                current_word_count = self._unit_word_count(current_units)
+            current_units.append(unit)
+            current_word_count += len(unit_words)
+
+        if current_units:
+            chunks.append(self._join_units(current_units))
+        return chunks
+
+    def _split_semantic_units(self, text: str) -> list[str]:
+        normalized = self._normalize_text_for_chunking(text)
+        if not normalized:
+            return []
+        units: list[str] = []
+        prose_buffer: list[str] = []
+
+        def flush_prose() -> None:
+            nonlocal prose_buffer
+            if not prose_buffer:
+                return
+            paragraph = " ".join(prose_buffer).strip()
+            units.extend(part.strip() for part in re.split(r"(?<=[.!?;:])\s+", paragraph) if part.strip())
+            prose_buffer = []
+
+        for raw_line in normalized.splitlines():
+            line = raw_line.strip()
+            if not line:
+                flush_prose()
+                continue
+            if self._is_structured_line(line):
+                flush_prose()
+                units.append(line)
+            else:
+                prose_buffer.append(line)
+        flush_prose()
+        return units
+
+    def _word_windows(self, words: list[str], max_words: int, overlap_words: int) -> list[str]:
+        if not words:
+            return []
+        step = max(max_words - overlap_words, 1)
+        windows: list[str] = []
+        for start in range(0, len(words), step):
+            window = words[start : start + max_words]
+            if window:
+                windows.append(" ".join(window))
+            if start + max_words >= len(words):
+                break
+        return windows
+
+    def _normalize_text_for_chunking(self, text: str) -> str:
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = [re.sub(r"[ \t]+", " ", line).strip() for line in normalized.splitlines()]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+    def _split_inline_heading(self, line: str) -> tuple[str, str] | None:
+        if ":" not in line:
+            return None
+        heading, remainder = line.split(":", 1)
+        heading = heading.strip()
+        remainder = remainder.strip()
+        if not heading or len(heading.split()) > 8:
+            return None
+        if self._section_type(heading) == "general":
+            return None
+        return heading, remainder
+
+    def _section_type(self, heading: str | None) -> str:
+        if not heading:
+            return "general"
+        folded = self._fold_text(heading)
+        folded = re.sub(r"^\s*(?:\d+(?:\.\d+)*[.)]?|[ivxlcdm]+[.)])\s+", "", folded).strip(": -")
+        for section_type, aliases in MEDICAL_SECTION_ALIASES.items():
+            if any(folded == alias or folded.startswith(f"{alias} ") for alias in aliases):
+                return section_type
+        return "general"
+
+    def _chunk_profile(self, source_type: str, section_type: str) -> dict[str, int]:
+        if section_type in DRUG_SAFETY_SECTION_TYPES or source_type == "local_policy":
+            return {"parent_size": 220, "parent_overlap": 35, "child_size": 75, "child_overlap": 12}
+        if source_type == "clinical_note" or section_type in {"history", "assessment", "plan", "diagnosis"}:
+            return {"parent_size": 280, "parent_overlap": 45, "child_size": 90, "child_overlap": 18}
+        if source_type in {"guideline", "article", "patient_education"}:
+            return {"parent_size": 420, "parent_overlap": 70, "child_size": 130, "child_overlap": 28}
+        return {"parent_size": 340, "parent_overlap": 55, "child_size": 110, "child_overlap": 25}
+
+    def _clinical_tags(self, text: str, section_type: str) -> list[str]:
+        folded = self._fold_text(text)
+        tags = {section_type} if section_type != "general" else set()
+        tag_terms = {
+            "medication": ("drug", "medication", "dose", "dosage", "tablet", "insulin", "warfarin", "aspirin", "thuoc", "lieu"),
+            "emergency": ("emergency", "urgent", "stroke", "chest pain", "sepsis", "cap cuu", "dot quy", "dau nguc"),
+            "lab": ("laboratory", "hba1c", "creatinine", "glucose", "xet nghiem"),
+            "imaging": ("xray", "x-quang", "ct", "mri", "ultrasound", "radiology"),
+            "contraindication": ("contraindication", "do not use", "chong chi dinh"),
+            "adverse_event": ("adverse", "side effect", "tac dung phu", "phan ung co hai"),
+        }
+        for tag, aliases in tag_terms.items():
+            if any(alias in folded for alias in aliases):
+                tags.add(tag)
+        if self._has_dosage(text):
+            tags.add("dosage")
+            tags.add("medication")
+        if LAB_VALUE_RE.search(text):
+            tags.add("lab")
+        return sorted(tags)
+
+    def _is_structured_line(self, line: str) -> bool:
+        if TABLE_OR_LIST_RE.match(line):
+            return True
+        if "\t" in line or line.count("|") >= 2:
+            return True
+        if DOSAGE_RE.search(line):
+            return True
+        return False
+
+    def _has_table_or_list(self, text: str) -> bool:
+        return any(self._is_structured_line(line) for line in text.splitlines())
+
+    def _has_dosage(self, text: str) -> bool:
+        return bool(DOSAGE_RE.search(text))
+
+    def _join_units(self, units: list[str]) -> str:
+        return "\n".join(unit.strip() for unit in units if unit.strip())
+
+    def _tail_units_for_overlap(self, units: list[str], overlap_words: int) -> list[str]:
+        if overlap_words <= 0:
+            return []
+        selected: list[str] = []
+        word_count = 0
+        for unit in reversed(units):
+            unit_count = len(unit.split())
+            if selected and word_count + unit_count > overlap_words:
+                break
+            selected.append(unit)
+            word_count += unit_count
+            if word_count >= overlap_words:
+                break
+        return list(reversed(selected))
+
+    def _unit_word_count(self, units: list[str]) -> int:
+        return sum(len(unit.split()) for unit in units)
+
+    def _fold_text(self, text: str) -> str:
+        normalized = unicodedata.normalize("NFKD", text.lower())
+        ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+        ascii_text = ascii_text.replace("đ", "d").replace("Đ", "d")
+        return re.sub(r"\s+", " ", ascii_text).strip()
 
     def _refresh_child_index(self, index: dict[str, Any]) -> None:
         children: list[dict[str, Any]] = []
@@ -617,6 +986,7 @@ class MedicalLexicalIndexService:
             "avg_child_token_count": avg_len,
             "retrieval_backend": self.settings.retrieval_backend,
             "embedding_model": self.settings.embedding_model,
+            "chunking_strategy": "medical_structure_parent_child_v3",
         }
         self._refresh_dense_index(index)
         self._refresh_qdrant_index(index)
@@ -651,6 +1021,11 @@ class MedicalLexicalIndexService:
             "score": round(float(score), 4),
             "matched_terms": matched_terms,
             "retrieval_granularity": "child_to_parent",
+            "section_type": child.get("section_type") or parent.get("metadata", {}).get("section_type"),
+            "clinical_tags": child.get("clinical_tags") or parent.get("metadata", {}).get("clinical_tags", []),
+            "has_table": child.get("has_table", False) or parent.get("metadata", {}).get("has_table", False),
+            "has_dosage": child.get("has_dosage", False) or parent.get("metadata", {}).get("has_dosage", False),
+            "chunk_role": child.get("chunk_role") or parent.get("metadata", {}).get("chunk_role"),
         }
 
     def _merge_hybrid_results(
@@ -740,6 +1115,11 @@ class MedicalLexicalIndexService:
                     "parent_id": result["parent_id"],
                     "snippet": result["snippet"],
                     "content": result.get("content") or result["snippet"],
+                    "section_type": result.get("section_type"),
+                    "clinical_tags": result.get("clinical_tags", []),
+                    "has_table": result.get("has_table", False),
+                    "has_dosage": result.get("has_dosage", False),
+                    "chunk_role": result.get("chunk_role"),
                 },
                 score=result.get("score", 0.0),
                 matched_terms=[],

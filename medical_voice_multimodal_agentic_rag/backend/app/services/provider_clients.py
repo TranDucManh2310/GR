@@ -28,6 +28,12 @@ class ProviderClients:
             kwargs["base_url"] = self.settings.openai_base_url
         return AsyncOpenAI(**kwargs)
 
+    def _openai_completion_limit_param(self, model: str, max_tokens: int) -> dict[str, int]:
+        normalized = model.lower()
+        if normalized.startswith("gpt-5") or normalized.startswith("o"):
+            return {"max_completion_tokens": max_tokens}
+        return {"max_tokens": max_tokens}
+
     def azure_openai_client(self) -> AsyncAzureOpenAI:
         return AsyncAzureOpenAI(
             api_key=self.require(self.settings.azure_openai_api_key, "AZURE_OPENAI_API_KEY"),
@@ -247,7 +253,7 @@ class ProviderClients:
                 },
             ],
             temperature=0,
-            max_tokens=1200,
+            **self._openai_completion_limit_param(self.settings.vision_model, 1200),
         )
         return (response.choices[0].message.content or "").strip()
 
