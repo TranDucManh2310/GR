@@ -961,13 +961,9 @@ function RagPage({ state }: { state: AppState }) {
     if (event.key === "Enter") void state.sendChat();
   }
 
-  return (
-    <main className="container px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-16">
-      <PageHeading eyebrow="Medical multimodal retrieval" title="Medical Agentic Search">
-        Ask questions over medical documents with safety routing, citations, grounding, and an agent trace.
-      </PageHeading>
-      <WorkflowStrip steps={RAG_STEPS} status={state.ragStatus} />
-      <Card className="mx-auto mb-4 max-w-4xl">
+  const queryComposer = (
+    <>
+      <Card>
         <CardContent className="p-4 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
@@ -1005,9 +1001,18 @@ function RagPage({ state }: { state: AppState }) {
           )}
         </CardContent>
       </Card>
-      <div className="mx-auto mb-8 flex max-w-4xl flex-wrap justify-center gap-2">
+      <div className="flex flex-wrap justify-center gap-2">
         {EXAMPLE_QUESTIONS.map((question) => <Button key={question} variant="outline" size="sm" onClick={() => state.setQuery(question)}>{question}</Button>)}
       </div>
+    </>
+  );
+
+  return (
+    <main className="container px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-16">
+      <PageHeading eyebrow="Medical multimodal retrieval" title="Medical Agentic Search">
+        Ask questions over medical documents with safety routing, citations, grounding, and an agent trace.
+      </PageHeading>
+      <WorkflowStrip steps={RAG_STEPS} status={state.ragStatus} />
 
       <section className="mx-auto grid max-w-screen-2xl gap-6 lg:grid-cols-12">
         <aside className="space-y-4 lg:col-span-3">
@@ -1090,6 +1095,7 @@ function RagPage({ state }: { state: AppState }) {
             ))}
             {state.isLoading && <div className="rounded-xl border bg-surface p-4 text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Agent is analyzing documents and checking safety...</div>}
           </div>
+          <div className="mt-6 space-y-4">{queryComposer}</div>
         </section>
         <aside className="lg:col-span-4">
           <Card className="lg:sticky lg:top-20">
