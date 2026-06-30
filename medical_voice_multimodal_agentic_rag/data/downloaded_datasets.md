@@ -4,6 +4,7 @@ The open downloader has downloaded these local datasets/repositories:
 
 | Dataset | Local Path | Files | Approx Size |
 |---|---:|---:|---:|
+| Vietnam official medical/public-health corpus | `data/raw/vietnam_official` | 267 HTML/PDF/DOC/JSON files | Review locally |
 | PubMedQA | `data/raw/pubmedqa` | 7 | 2.48 MB |
 | MedQA | `data/raw/medqa` | 34 | 0.10 MB |
 | MedMCQA repository | `data/raw/medmcqa` | 14 | 0.73 MB |
@@ -14,6 +15,19 @@ Archives are stored in:
 ```text
 data/raw/_archives/
 ```
+
+Vietnam official source summary:
+
+```text
+data/vietnam_official_downloaded.md
+```
+
+The Vietnam corpus is the preferred production RAG corpus, but it must be
+reviewed before ingestion. Keep official clinical guidelines, technical
+procedures, drug-safety/pharmacovigilance documents, prevention guidance, and
+vaccination materials. Exclude unrelated administrative pages, draft-law
+consultation bundles, recruitment/exam notices, duplicate files, and outdated
+documents unless they are deliberately tagged for historical context.
 
 Manual or credentialed datasets still need separate access:
 

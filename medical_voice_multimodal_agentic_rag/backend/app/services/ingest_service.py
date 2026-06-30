@@ -1,4 +1,5 @@
 import hashlib
+import html
 import re
 from pathlib import Path
 from typing import Any
@@ -85,7 +86,10 @@ class IngestService:
                 decoded = content.decode(encoding)
             except UnicodeDecodeError:
                 continue
-            text = self._strip_binary_noise(decoded)
+            if extension in {".html", ".htm"}:
+                text = self._strip_html(decoded)
+            else:
+                text = self._strip_binary_noise(decoded)
             if len(text.split()) >= 5:
                 return text, warnings
 
@@ -124,6 +128,14 @@ class IngestService:
         printable = re.sub(r"[ \t]+", " ", printable)
         printable = re.sub(r"\n{3,}", "\n\n", printable)
         return "\n".join(line.strip() for line in printable.splitlines()).strip()
+
+    def _strip_html(self, text: str) -> str:
+        text = re.sub(r"(?is)<(script|style|noscript|svg|header|footer|nav)[^>]*>.*?</\1>", " ", text)
+        text = re.sub(r"(?is)<br\s*/?>", "\n", text)
+        text = re.sub(r"(?is)</(p|div|section|article|li|tr|h[1-6])>", "\n", text)
+        text = re.sub(r"(?is)<[^>]+>", " ", text)
+        text = html.unescape(text)
+        return self._strip_binary_noise(text)
 
     def _infer_source_type(self, filename: str) -> SourceType:
         name = filename.lower()

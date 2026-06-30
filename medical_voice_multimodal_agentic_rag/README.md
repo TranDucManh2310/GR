@@ -235,3 +235,4 @@ device. Before a real deployment, complete these gates:
 
 See `docs/datasets.md` for recommended STT, RAG, and multimodal medical datasets.
 See `data/downloaded_datasets.md` for datasets already downloaded locally.
+See `docs/deployment.md` for the Railway + Vercel deployment guide.

@@ -8,10 +8,38 @@ before downloading or training.
 
 For a practical first prototype:
 
-1. STT: VietMed or MultiMed for medical ASR; PriMock57 for English clinical-consultation style evaluation.
-2. Text RAG: PubMedQA + BioASQ + MedQA.
-3. Multimodal RAG: MIMIC-CXR or MIMIC-CXR-JPG if credentialed access is available; SLAKE or VinDr-CXR for easier medical-image experiments.
-4. Safety/evaluation: create a small hand-written red-flag and medication-safety eval set specific to the target product.
+1. Vietnam official RAG corpus: Ministry of Health, Cuc Quan ly Kham chua benh,
+   Cuc Quan ly Duoc, preventive-health, vaccination, and ADR sources listed in
+   `data/vietnam_official_sources.md`.
+2. STT: VietMed or MultiMed for medical ASR; PriMock57 for English clinical-consultation style evaluation.
+3. Text evaluation: PubMedQA + BioASQ + MedQA.
+4. Multimodal RAG: MIMIC-CXR or MIMIC-CXR-JPG if credentialed access is available; SLAKE or VinDr-CXR for easier medical-image experiments.
+5. Safety/evaluation: create a small hand-written red-flag and medication-safety eval set specific to the target product.
+
+## Vietnam Official Corpus
+
+For a Vietnamese patient-facing or clinician-support product, the primary RAG
+knowledge base should come from official Vietnam medical sources, not only
+international QA benchmarks. Start with:
+
+| Source | Best Use | Access |
+|---|---|---|
+| Bo Y te | National policy, public health, official documents | https://moh.gov.vn/ |
+| Cuc Quan ly Kham, chua benh | Clinical guidance, diagnosis/treatment, ICD materials | https://kcb.vn/ |
+| Cuc Quan ly Duoc | Medication regulation and drug-safety announcements | https://dav.gov.vn/ |
+| Preventive-health portal | Communicable disease and prevention guidance | https://vncdc.gov.vn/ |
+| Chuong trinh Tiem chung mo rong | Vaccination schedules and education | https://tiemchungmorong.vn/ |
+| Trung tam DI & ADR Quoc gia | Pharmacovigilance and adverse drug reaction guidance | https://canhgiacduoc.org.vn/ |
+
+Download seed corpus:
+
+```powershell
+.\scripts\download_vietnam_official_sources.ps1
+```
+
+Then manually review and ingest only stable official documents relevant to the
+product. News pages, outdated documents, duplicated drafts, and non-clinical
+administrative notices should be excluded or tagged separately.
 
 ## STT / Medical Speech
 
@@ -109,8 +137,9 @@ Create a local evaluation file with at least:
 
 Start with this order:
 
-1. VietMed or MultiMed for STT.
-2. PubMedQA and BioASQ for text RAG.
-3. MedQA and MedMCQA for reasoning stress tests.
-4. SLAKE or VinDr-CXR for multimodal prototype.
-5. MIMIC-IV / MIMIC-CXR only after credentialed access and compliance review.
+1. Vietnam official clinical/public-health/drug-safety corpus.
+2. VietMed or MultiMed for STT.
+3. PubMedQA and BioASQ for text-RAG evaluation, not as the primary Vietnam corpus.
+4. MedQA and MedMCQA for reasoning stress tests.
+5. SLAKE or VinDr-CXR for multimodal prototype.
+6. MIMIC-IV / MIMIC-CXR only after credentialed access and compliance review.

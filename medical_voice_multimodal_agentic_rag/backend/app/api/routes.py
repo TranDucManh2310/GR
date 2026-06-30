@@ -45,7 +45,7 @@ stt_service = SpeechToTextService()
 ingest_service = IngestService(retrieval_service=retrieval_service)
 multimodal_service = MultimodalService(agent=agent)
 
-ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json"}
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json", ".html", ".htm"}
 ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4"}
 
 

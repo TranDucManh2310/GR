@@ -2,6 +2,16 @@
   "version": 1,
   "datasets": [
     {
+      "id": "vietnam_official_sources",
+      "name": "Vietnam official medical and public-health corpus",
+      "task": ["agentic_rag", "clinical_guidelines", "patient_education", "drug_safety", "public_health"],
+      "access": "official_seed_crawl",
+      "url": "data/vietnam_official_sources.md",
+      "target_dir": "vietnam_official",
+      "license_note": "Public official Vietnam government/health portals; review each document for scope, publication date, and reuse constraints before production.",
+      "priority": 0
+    },
+    {
       "id": "pubmedqa",
       "name": "PubMedQA",
       "task": ["agentic_rag", "biomedical_qa", "grounded_reasoning"],
