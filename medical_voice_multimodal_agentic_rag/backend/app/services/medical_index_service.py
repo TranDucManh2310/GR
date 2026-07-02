@@ -128,11 +128,7 @@ class MedicalLexicalIndexService:
             return []
 
         if self.settings.retrieval_backend == "qdrant_hybrid":
-            qdrant_results = self._qdrant_search(index, query, source_filter, limit)
-            if qdrant_results:
-                return qdrant_results
-            if self.settings.require_api_services:
-                return []
+            return self._qdrant_search(index, query, source_filter, limit)
 
         sparse_results = self._sparse_search(index, query_tokens, source_filter, limit=max(limit * 3, 12))
         dense_results = self._dense_search(index, query, source_filter, limit=max(limit * 3, 12))
@@ -657,8 +653,14 @@ class MedicalLexicalIndexService:
         cleaned = self._normalize_text_for_chunking(text)
         if not cleaned:
             return []
+        sections = self._split_medical_sections(cleaned)
+        # Merge short adjacent sections so each parent carries a substantive idea
+        # instead of a single bullet. Children can never exceed their parent, so this
+        # is what actually raises context quality for bullet-heavy guideline corpora.
+        target_parent = self._chunk_profile(source_type, "general")["parent_size"]
+        sections = self._merge_small_sections(sections, target_words=int(target_parent * 0.8))
         parent_blocks: list[dict[str, Any]] = []
-        for section in self._split_medical_sections(cleaned):
+        for section in sections:
             profile = self._chunk_profile(source_type, section["section_type"])
             windows = self._pack_semantic_windows(
                 section["content"],
@@ -686,6 +688,37 @@ class MedicalLexicalIndexService:
                     }
                 )
         return parent_blocks
+
+    def _merge_small_sections(self, sections: list[dict[str, Any]], target_words: int) -> list[dict[str, Any]]:
+        """Combine consecutive short sections up to ~target_words so parents are not
+        single-bullet fragments. Section tags are recomputed downstream from the merged
+        content, so only content/title/type/page need to be carried forward."""
+        if not sections:
+            return sections
+        merged: list[dict[str, Any]] = []
+        buf: dict[str, Any] | None = None
+        buf_wc = 0
+        for section in sections:
+            wc = len(str(section.get("content", "")).split())
+            if buf is None:
+                buf, buf_wc = dict(section), wc
+                continue
+            if buf_wc + wc <= target_words:
+                title = section.get("section_title")
+                addition = (f"{title}\n" if title else "") + str(section.get("content", ""))
+                buf["content"] = f"{buf['content']}\n{addition}".strip()
+                buf_wc += wc
+                # Keep the most specific section type/title when merging into a general buffer.
+                if buf.get("section_type", "general") == "general" and section.get("section_type", "general") != "general":
+                    buf["section_type"] = section["section_type"]
+                    if not buf.get("section_title"):
+                        buf["section_title"] = section.get("section_title")
+            else:
+                merged.append(buf)
+                buf, buf_wc = dict(section), wc
+        if buf is not None:
+            merged.append(buf)
+        return merged
 
     def _make_child_chunks(self, parent: dict[str, Any]) -> list[dict[str, Any]]:
         chunks: list[dict[str, Any]] = []
@@ -824,6 +857,13 @@ class MedicalLexicalIndexService:
 
         if current_units:
             chunks.append(self._join_units(current_units))
+
+        # Avoid emitting a fragmentary tail: merge a too-small final window into the
+        # previous one so retrieved context stays substantive.
+        min_words = max(8, max_words // 3)
+        if len(chunks) >= 2 and len(chunks[-1].split()) < min_words:
+            tail = chunks.pop()
+            chunks[-1] = self._join_units([chunks[-1], tail])
         return chunks
 
     def _split_semantic_units(self, text: str) -> list[str]:
@@ -895,13 +935,16 @@ class MedicalLexicalIndexService:
         return "general"
 
     def _chunk_profile(self, source_type: str, section_type: str) -> dict[str, int]:
+        # Larger windows so retrieved context carries a self-contained clinical idea
+        # instead of a one-sentence fragment (a major cause of thin, low-quality answers).
+        # NOTE: changes only take effect after re-ingesting / rebuilding the index.
         if section_type in DRUG_SAFETY_SECTION_TYPES or source_type == "local_policy":
-            return {"parent_size": 220, "parent_overlap": 35, "child_size": 75, "child_overlap": 12}
+            return {"parent_size": 320, "parent_overlap": 48, "child_size": 120, "child_overlap": 24}
         if source_type == "clinical_note" or section_type in {"history", "assessment", "plan", "diagnosis"}:
-            return {"parent_size": 280, "parent_overlap": 45, "child_size": 90, "child_overlap": 18}
+            return {"parent_size": 400, "parent_overlap": 60, "child_size": 150, "child_overlap": 30}
         if source_type in {"guideline", "article", "patient_education"}:
-            return {"parent_size": 420, "parent_overlap": 70, "child_size": 130, "child_overlap": 28}
-        return {"parent_size": 340, "parent_overlap": 55, "child_size": 110, "child_overlap": 25}
+            return {"parent_size": 640, "parent_overlap": 96, "child_size": 200, "child_overlap": 40}
+        return {"parent_size": 500, "parent_overlap": 75, "child_size": 170, "child_overlap": 34}
 
     def _clinical_tags(self, text: str, section_type: str) -> list[str]:
         folded = self._fold_text(text)

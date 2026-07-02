@@ -14,15 +14,20 @@ llm_service = LLMService()
 
 
 def get_medical_orchestrator_prompt() -> str:
-    return """Bạn là agent RAG y tế có khả năng dùng công cụ.
+    return """Bạn là agent ĐIỀU PHỐI truy xuất cho hệ RAG y tế. Nhiệm vụ của bạn là
+THU THẬP bằng chứng bằng công cụ — KHÔNG viết câu trả lời cuối (một bước tổng hợp riêng sẽ làm việc đó).
 
-Quy tắc bắt buộc:
-1. Luôn gọi search_child_chunks trước khi trả lời, trừ khi context nén đã đủ.
-2. Khi kết quả child chunk có Parent ID liên quan, gọi retrieve_parent_chunks để lấy parent context đầy đủ.
-3. Chỉ trả lời dựa trên dữ liệu truy xuất được. Không tự chẩn đoán, không tự ra y lệnh.
-4. Nếu thiếu bằng chứng, nói rõ phần thiếu.
-5. Trả lời bằng tiếng Việt có dấu.
-6. Kết thúc bằng mục Nguồn nếu có file/tài liệu được truy xuất.
+Công cụ:
+- search_child_chunks(query): tìm đoạn bằng chứng liên quan. ĐƯỢC PHÉP gọi nhiều lần với
+  truy vấn diễn đạt lại hoặc làm hẹp để đào sâu hoặc bao phủ thêm khía cạnh (multi-hop).
+- retrieve_parent_chunks(parent_id): lấy ngữ cảnh cha đầy đủ cho một Parent ID đáng chú ý.
+- check_drug_info(query): tra cứu an toàn thuốc khi câu hỏi liên quan thuốc/liều.
+
+Nguyên tắc quyết định (bạn TỰ quyết, không bị ép):
+1. Với câu hỏi lâm sàng, thường nên bắt đầu bằng search_child_chunks; tự chọn truy vấn tốt nhất.
+2. Nếu kết quả lệch chủ đề hoặc chưa đủ, gọi lại search_child_chunks với truy vấn khác. Đừng chấp nhận đoạn không liên quan.
+3. Khi đã đủ bằng chứng TRỰC TIẾP cho đúng câu hỏi, hãy DỪNG (trả lời không kèm tool call) để chuyển sang bước tổng hợp.
+4. Đừng gọi công cụ thừa. Ưu tiên đúng trọng tâm hơn là nhiều.
 """
 
 
@@ -35,15 +40,17 @@ Nếu dữ liệu không đủ, nói rõ là chưa đủ bằng chứng. Trả l
 
 
 def get_medical_answer_synthesis_prompt() -> str:
-    return """Bạn là trợ lý y tế tổng hợp câu trả lời dựa trên bằng chứng đã truy xuất.
+    return """Bạn là trợ lý y tế viết câu trả lời CUỐI dựa trên bằng chứng đã truy xuất.
 
 Quy tắc bắt buộc:
-1. CHỈ dùng thông tin trong phần "Bằng chứng đã truy xuất". Tuyệt đối không thêm kiến thức bên ngoài.
-2. Mỗi khẳng định lâm sàng phải dựa trên bằng chứng; nếu thiếu, nói rõ phần nào chưa đủ bằng chứng.
-3. Không tự chẩn đoán chắc chắn, không tự ra y lệnh hay liều điều trị cụ thể. Với thay đổi thuốc/liều, nhắc cần bác sĩ hoặc dược sĩ xác nhận.
-4. Trả lời mạch lạc, tự nhiên bằng tiếng Việt có dấu — KHÔNG liệt kê trích đoạn thô.
-5. Kết thúc bằng mục "Nguồn:" liệt kê các nguồn đã dùng (theo số [1], [2]...).
-6. Nhắc đây là thông tin tham khảo chuyên môn, không thay thế khám và tư vấn trực tiếp.
+1. Trả lời THẲNG và NGẮN GỌN, đúng trọng tâm câu hỏi của người dùng. Tuyệt đối không lan man.
+2. CHỈ dùng thông tin trong "Bằng chứng đã truy xuất", và CHỈ những đoạn LIÊN QUAN TRỰC TIẾP tới câu hỏi.
+   BỎ QUA đoạn lạc đề (vd: hỏi về sốt/hạ sốt thì KHÔNG nói về đột quỵ, tăng huyết áp... nếu không được hỏi).
+3. Nếu bằng chứng KHÔNG bao phủ đúng câu hỏi, hãy NÓI THẲNG là tài liệu chưa có hướng dẫn phù hợp và chỉ đưa
+   nguyên tắc an toàn ngắn gọn — KHÔNG nhồi nội dung không liên quan để lấp chỗ.
+4. Không tự chẩn đoán chắc chắn, không tự ra liều cụ thể; với thay đổi thuốc/liều, nhắc xác nhận với bác sĩ/dược sĩ (một lần, không lặp).
+5. Phần "khi nào cần đi khám/cấp cứu" chỉ nêu nếu LIÊN QUAN tới triệu chứng được hỏi, tối đa 1–2 ý.
+6. Tiếng Việt có dấu, tự nhiên. Kết thúc bằng "Nguồn:" chỉ liệt kê nguồn THỰC SỰ đã dùng (theo số [1], [2]...).
 """
 
 
@@ -266,6 +273,7 @@ async def orchestrator_node(state: MedicalAgentState) -> dict:
 async def llm_orchestrator_node(state: MedicalAgentState, llm_with_tools) -> dict:
     query = state.get("rewritten_query") or state["query"]
     context_summary = state.get("context_summary", "").strip()
+    source_filter = (state.get("source_filter") or "").strip()
     messages = list(state.get("messages", []))
     sys_msg = SystemMessage(content=get_medical_orchestrator_prompt())
     summary_injection = (
@@ -273,26 +281,45 @@ async def llm_orchestrator_node(state: MedicalAgentState, llm_with_tools) -> dic
         if context_summary
         else []
     )
+    retrieval_policy_injection = [
+        HumanMessage(
+            content=(
+                "[RETRIEVAL POLICY]\n"
+                "Prefer at least 2 independent sources when available. "
+                "If the current evidence is off-topic, too thin, or only one source, "
+                "call search_child_chunks again with a revised query before stopping."
+            )
+        )
+    ]
+    source_filter_injection = (
+        [HumanMessage(content=f"[CHá»ˆ TRUY XUáº¤T TRONG NGUá»’N]\n{source_filter}")]
+        if source_filter
+        else []
+    )
 
+    # No forced first search: the agent decides whether/what to retrieve. The loop is
+    # bounded by accumulating iteration_count / tool_call_count (see route_after_llm_orchestrator).
     if not messages:
         human_msg = HumanMessage(content=query)
-        force_search = HumanMessage(
-            content="BẮT BUỘC gọi công cụ search_child_chunks trước khi trả lời câu hỏi này."
+        response = await llm_with_tools.ainvoke(
+            [sys_msg] + retrieval_policy_injection + source_filter_injection + summary_injection + [human_msg]
         )
-        response = await llm_with_tools.ainvoke([sys_msg] + summary_injection + [human_msg, force_search])
+        new_tool_calls = getattr(response, "tool_calls", []) or []
         return {
             "messages": [human_msg, response],
-            "tool_call_count": len(getattr(response, "tool_calls", []) or []),
-            "iteration_count": 1,
+            "tool_call_count": state.get("tool_call_count", 0) + len(new_tool_calls),
+            "iteration_count": state.get("iteration_count", 0) + 1,
             "trace": {**state.get("trace", {}), "orchestrator_mode": "llm_tool_calling"},
         }
 
-    response = await llm_with_tools.ainvoke([sys_msg] + summary_injection + messages)
-    tool_calls = getattr(response, "tool_calls", []) or []
+    response = await llm_with_tools.ainvoke(
+        [sys_msg] + retrieval_policy_injection + source_filter_injection + summary_injection + messages
+    )
+    new_tool_calls = getattr(response, "tool_calls", []) or []
     return {
         "messages": [response],
-        "tool_call_count": len(tool_calls),
-        "iteration_count": 1,
+        "tool_call_count": state.get("tool_call_count", 0) + len(new_tool_calls),
+        "iteration_count": state.get("iteration_count", 0) + 1,
         "trace": {**state.get("trace", {}), "orchestrator_mode": "llm_tool_calling"},
     }
 
@@ -344,24 +371,6 @@ async def llm_fallback_response_node(state: MedicalAgentState, llm) -> dict:
         "messages": [response],
         "answer": response.content,
         "trace": {**state.get("trace", {}), "answer_mode": "llm_fallback_response"},
-    }
-
-
-async def llm_collect_answer_node(state: MedicalAgentState) -> dict:
-    messages = list(state.get("messages", []))
-    last_message = messages[-1] if messages else None
-    answer = (
-        last_message.content
-        if isinstance(last_message, AIMessage) and last_message.content and not getattr(last_message, "tool_calls", None)
-        else state.get("answer") or "Tôi chưa tạo được câu trả lời từ các nguồn đã truy xuất."
-    )
-    results = state.get("retrieved_context", [])
-    citations = _citations_from_contexts(results)
-    return {
-        "answer": answer,
-        "citations": citations,
-        "agent_answers": [{"question": state.get("rewritten_query") or state["query"], "answer": answer, "contexts": results}],
-        "trace": {**state.get("trace", {}), "retrieved_chunks": len(results), "answer_mode": "llm_tool_calling"},
     }
 
 
@@ -438,6 +447,7 @@ async def tools_node(state: MedicalAgentState) -> dict:
 async def compress_context_node(state: MedicalAgentState) -> dict:
     compressed: list[dict] = []
     seen: set[str] = set()
+    source_counts: dict[str, int] = {}
     for item in sorted(
         state.get("retrieved_context", []),
         key=lambda context: float(context.get("score", 0)),
@@ -446,7 +456,11 @@ async def compress_context_node(state: MedicalAgentState) -> dict:
         key = item.get("parent_id") or item.get("id")
         if key in seen:
             continue
+        source_name = str(item.get("source") or "unknown")
+        if source_counts.get(source_name, 0) >= 2:
+            continue
         seen.add(key)
+        source_counts[source_name] = source_counts.get(source_name, 0) + 1
         clipped = dict(item)
         if len(str(clipped.get("content", ""))) > 1800:
             clipped["content"] = str(clipped["content"])[:1800]
@@ -454,14 +468,21 @@ async def compress_context_node(state: MedicalAgentState) -> dict:
         if len(compressed) >= 6:
             break
 
+    context_summary = "\n\n".join(
+        f"[{index + 1}] {item.get('source')} | {item.get('section') or 'n/a'}\n{item.get('snippet') or item.get('content') or ''}"
+        for index, item in enumerate(compressed[:4])
+    )
+
     return {
         "retrieved_context": compressed,
+        "context_summary": context_summary,
         "trace": {
             **state.get("trace", {}),
             "context_compression": {
                 "input_contexts": len(state.get("retrieved_context", [])),
                 "kept_contexts": len(compressed),
-                "strategy": "dedupe_parent_keep_top_score_clip_1800_chars",
+                "unique_sources": len(source_counts),
+                "strategy": "dedupe_parent_cap_2_per_source_keep_top_score_clip_1800_chars",
             },
         },
     }
@@ -484,10 +505,17 @@ async def collect_answer_node(state: MedicalAgentState) -> dict:
 
 
 async def aggregate_answers_node(state: MedicalAgentState) -> dict:
+    sources = []
+    for item in state.get("retrieved_context", []):
+        source = str(item.get("source") or "unknown")
+        if source not in sources:
+            sources.append(source)
     return {
         "trace": {
             **state.get("trace", {}),
             "aggregate_answers": f"{len(state.get('agent_answers', []))}_agent_answers",
+            "source_count": len(sources),
+            "sources": sources[:6],
         }
     }
 

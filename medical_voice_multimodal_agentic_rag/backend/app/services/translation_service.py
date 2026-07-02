@@ -21,9 +21,7 @@ class MedicalTranslationService:
                 source_language=source_language,
             )
         except ServiceConfigurationError:
-            if self.settings.require_api_services:
-                raise
-            return text, ["Translation provider is not configured; returned normalized source text for local development."]
+            raise
 
     def normalize_english(self, text: str) -> str:
         return self.normalizer.normalize(text)

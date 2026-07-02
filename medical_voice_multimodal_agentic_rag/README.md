@@ -40,30 +40,13 @@ Local development now runs as a complete JR West-style product:
   - `/speech` Speech to Text
   - `/rag` Agentic RAG
   - `/documents` source management
-- Backend API:
-  - `GET /health`
-  - `GET /api/v1/health`
-  - `GET /api/v1/health/ready`
-  - `GET /api/v1/status`
-  - `GET /api/v1/documents`
-  - `GET /api/v1/documents/{document_id}`
-  - `GET /api/v1/documents/{document_id}/chunks`
-  - `DELETE /api/v1/documents/{document_id}`
-  - `POST /api/v1/documents/ingest`
-  - `POST /api/v1/documents/rebuild_index`
-  - `POST /api/v1/session/documents/ingest`
-  - `POST /api/v1/session/end`
-  - `POST /api/v1/stt/transcribe`
-  - `POST /api/v1/chat`
-  - `POST /api/v1/chat/multimodal`
-  - `POST /api/v1/chat/multimodal/upload`
-  - `POST /api/v1/safety/triage`
-  - `POST /api/v1/upload_pdf`
+- Backend API: the full surface is listed in [API Reference](#api-reference).
+  Core liveness and readiness probes are `GET /health`, `GET /api/v1/health`,
+  and `GET /api/v1/health/ready`.
 
-For a no-key local demo, keep `REQUIRE_API_SERVICES=false`. The backend uses
-the local lexical RAG fallback and returns a clearly marked STT placeholder if
-no speech provider is configured. For production, set `REQUIRE_API_SERVICES=true`
-and provide API keys.
+This project is now configured for external API services only. Keep
+`REQUIRE_API_SERVICES=true` and provide the required provider credentials
+before using chat, STT, multimodal, or indexing endpoints.
 
 ```powershell
 cd medical_voice_multimodal_agentic_rag
@@ -121,6 +104,17 @@ SPARSE_WEIGHT=0.35
 USE_MMR_RERANKING=true
 RERANK_CANDIDATE_MULTIPLIER=4
 MMR_LAMBDA=0.72
+NEURAL_RERANKING_ENABLED=true
+RERANKER_PROVIDER=auto
+RERANKER_MODEL=rerank-v4.0-pro
+VOYAGE_RERANK_MODEL=rerank-2.5
+OPENAI_RERANK_MODEL=gpt-5.5
+LOCAL_RERANKER_ENABLED=false
+LOCAL_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
+RERANKER_MAX_CANDIDATES=40
+RERANKER_WEIGHT=0.72
+COHERE_API_KEY=... # optional, enables Cohere Rerank v4.0 pro in auto mode
+VOYAGE_API_KEY=... # enables Voyage reranking and is required for visual embeddings when VISUAL_SEARCH_ENABLED=true
 QDRANT_URL=https://YOUR_CLUSTER.qdrant.io
 QDRANT_API_KEY=...
 QDRANT_COLLECTION=medical_child_chunks
@@ -128,12 +122,28 @@ ADMIN_TOKEN=replace-this-before-deploy
 MAX_DOCUMENT_UPLOAD_MB=25
 MAX_AUDIO_UPLOAD_MB=50
 MAX_IMAGE_UPLOAD_MB=10
+VISUAL_SEARCH_ENABLED=true
+VISUAL_INDEX_PATH=./storage/visual_index
+VISUAL_EMBEDDING_PROVIDER=voyage
+VISUAL_EMBEDDING_MODEL=voyage-multimodal-3.5
+VISUAL_EMBEDDING_TIMEOUT_SECONDS=45
+VISUAL_LATE_INTERACTION_GRID=3
+VISUAL_TOP_K=4
+VISUAL_MIN_SCORE=0.18
 ```
 
 This follows the `agentic-rag-for-dummies` production stack: Qdrant hybrid
 dense+sparse retrieval, parent-child chunks, LangChain tools, and LangGraph
-ToolNode orchestration. Local FAISS/BM25 is only a development fallback when
-`REQUIRE_API_SERVICES=false`.
+ToolNode orchestration backed by managed external services.
+
+The retrieval stack now uses a multi-stage SOTA pattern: first-stage Qdrant
+hybrid dense+sparse search, medical lexical scoring, optional neural reranking
+through Cohere/Voyage/OpenAI, then MMR diversification before parent-context
+retrieval. If `RERANKER_PROVIDER=auto`, Cohere is preferred when
+`COHERE_API_KEY` is present, Voyage is used when `VOYAGE_API_KEY` is present,
+and OpenAI LLM reranking is used when only `OPENAI_API_KEY` is present. Do not
+send PHI-bearing snippets to external rerank providers unless your deployment
+has the appropriate data-use approval.
 
 STT, machine translation, and multimodal vision also run through API services:
 
@@ -141,7 +151,8 @@ STT, machine translation, and multimodal vision also run through API services:
 - Machine translation: transcript-to-English uses `TRANSLATION_MODEL`.
 - Multimodal: `POST /api/v1/chat/multimodal` uses `VISION_MODEL` to extract safe image observations before RAG retrieval.
 - Multimodal upload: `POST /api/v1/chat/multimodal/upload` accepts an image as multipart form data, extracts safe visual observations, then runs the same evidence-grounded RAG flow.
-- If `OPENAI_API_KEY` is missing while `REQUIRE_API_SERVICES=true`, these endpoints return HTTP 503 instead of placeholder output.
+- Native visual retrieval: admin users can index approved visual assets with `POST /api/v1/visual/index`; uploaded images can then search that API-backed multimodal embedding index before the normal medical RAG flow.
+- If required provider credentials are missing, these endpoints return HTTP 503 instead of placeholder or local fallback output.
 
 ```bash
 cd medical_voice_multimodal_agentic_rag/frontend
@@ -166,20 +177,56 @@ For heavier local retrieval or ASR experiments:
 pip install -r requirements-ml.txt
 ```
 
-## API Sketch
+## API Reference
+
+All application endpoints are served under the `/api/v1` prefix, except the
+top-level `GET /health` liveness probe. Endpoints marked `(admin)` require an
+admin token.
+
+Health and status:
 
 - `GET /health`
+- `GET /api/v1/health`
+- `GET /api/v1/health/ready`
+- `GET /api/v1/status`
+
+Documents and indexing:
+
+- `GET /api/v1/documents`
+- `GET /api/v1/documents/index`
+- `GET /api/v1/documents/{document_id}`
+- `GET /api/v1/documents/{document_id}/chunks`
+- `DELETE /api/v1/documents/{document_id}` (admin)
+- `POST /api/v1/documents/ingest` (admin)
+- `POST /api/v1/documents/rebuild_index` (admin)
+- `POST /api/v1/session/documents/ingest`
+- `POST /api/v1/session/end`
+
+Speech, chat, and safety:
+
 - `POST /api/v1/stt/transcribe`
 - `POST /api/v1/chat`
 - `POST /api/v1/chat/multimodal`
 - `POST /api/v1/chat/multimodal/upload`
-- `POST /api/v1/documents/ingest`
-- `GET /api/v1/documents/{document_id}`
-- `GET /api/v1/documents/{document_id}/chunks`
-- `DELETE /api/v1/documents/{document_id}`
 - `POST /api/v1/safety/triage`
+
+Visual retrieval (admin):
+
+- `GET /api/v1/visual/index` (admin)
+- `POST /api/v1/visual/index` (admin)
+- `POST /api/v1/visual/search/upload` (admin)
+
+Semantic cache:
+
+- `GET /api/v1/cache` (admin)
+- `POST /api/v1/cache/feedback`
+- `POST /api/v1/cache/edit` (admin)
+
+JR West compatibility aliases:
+
 - `GET /api/v1/ask`
-- `POST /api/v1/upload_pdf`
+- `GET /api/v1/pdfs`
+- `POST /api/v1/upload_pdf` (admin)
 
 Admin APIs accept `X-Admin-Token: <ADMIN_TOKEN>` or `Authorization: Bearer
 <ADMIN_TOKEN>`. The legacy `admin_token` form/query parameter is kept for
@@ -191,20 +238,35 @@ compatibility, but production clients should use headers.
 medical_voice_multimodal_agentic_rag/
   backend/
     app/
-      agents/
-      services/
+      agents/            # LangGraph graph, nodes, tools, guardrails, state
+      api/               # FastAPI routes
+      services/          # retrieval, reranking, STT, translation, multimodal,
+                         # visual search, ingest, cache, audit, PHI filter
       main.py
       schemas.py
       config.py
+    scripts/             # dataset fetch helpers
     requirements.txt
+    requirements-ml.txt  # heavier local retrieval / ASR extras
+    environment.yml
+    Dockerfile
     .env.example
+  frontend/
+    src/                 # React + Vite single-page app
+    package.json
+    Dockerfile
+    nginx.conf
+    README.md
+  data/                  # downloaded datasets, manifests, and notes
   docs/
     architecture.md
     datasets.md
     medical_safety.md
     source_template_mapping.md
-  frontend/
-    README.md
+    technical_design.md
+  report/                # LaTeX thesis report
+  scripts/               # dev.ps1, setup_backend.ps1, dataset downloads
+  docker-compose.yml
 ```
 
 ## Current Implementation Status
@@ -213,7 +275,8 @@ medical_voice_multimodal_agentic_rag/
 - Agent flow includes safety triage, query rewrite, clarification, child-chunk search, parent-chunk retrieval, context compression, answer generation, and groundedness verification.
 - Core Agentic RAG tools follow `agentic-rag-for-dummies`: `search_child_chunks` and `retrieve_parent_chunks`.
 - Medical tools add domain behavior: `check_drug_info`, `summarize_patient_context`, `grounded_answer_verifier`, plus compatibility aliases `search_guidelines` and `retrieve_section`.
-- Retrieval builds medical-structure-aware parent-child chunks and indexes child chunks into Qdrant hybrid dense+sparse search. It preserves PDF page markers, clinical headings, drug-safety sections, dosage/table rows, and chunk metadata such as `section_type`, `clinical_tags`, `has_dosage`, and `chunk_role`. In production it uses OpenAI embeddings and Qdrant Cloud API services, then applies lightweight medical reranking/MMR before answer generation.
+- Retrieval builds medical-structure-aware parent-child chunks and indexes child chunks into Qdrant hybrid dense+sparse search. It preserves PDF page markers, clinical headings, drug-safety sections, dosage/table rows, and chunk metadata such as `section_type`, `clinical_tags`, `has_dosage`, and `chunk_role`. In production it uses OpenAI embeddings and Qdrant Cloud API services, then applies neural reranking plus medical MMR before answer generation.
+- Multimodal search now has two paths: `VISION_MODEL` extracts safe observations for text RAG, and the optional Voyage multimodal embedding API stores full-image plus tiled vectors for native image-vector search with late-interaction MaxSim. User chat images are searched against approved indexed assets but are not automatically stored.
 - Frontend is a JRWest-style three-panel workspace with sources, chat, citations, safety trace, upload, feedback, and STT-to-English input.
 - Product hardening includes admin-token protected document management, upload size/type limits, readiness checks, request IDs, security headers, and inspect/delete flows for indexed documents.
 - Docker packaging now uses API-service `.env` config for the backend and a static Nginx frontend image for product-style serving.

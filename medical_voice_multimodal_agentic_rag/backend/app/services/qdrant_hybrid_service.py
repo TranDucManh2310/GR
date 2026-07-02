@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import get_settings
+from app.services.service_errors import ServiceConfigurationError
 
 try:
     from langchain_core.documents import Document
@@ -60,9 +61,7 @@ class QdrantHybridService:
     def mode(self) -> str:
         if self.settings.qdrant_url:
             return "qdrant_cloud"
-        if self.settings.require_api_services:
-            return "missing_qdrant_cloud_config"
-        return "qdrant_embedded_local"
+        return "missing_qdrant_cloud_config"
 
     def index_children(self, child_chunks: list[dict[str, Any]], force_recreate: bool = True) -> dict[str, Any]:
         if not self.available():
@@ -116,19 +115,22 @@ class QdrantHybridService:
                 "qdrant_child_count": len(child_chunks),
                 "embedding_provider": self._embedding_provider(),
             }
+        except (ImportError, RuntimeError) as exc:
+            return {"qdrant_status": f"index_failed:{type(exc).__name__}:{exc}"}
         except Exception as exc:
             return {"qdrant_status": f"index_failed:{type(exc).__name__}:{exc}"}
 
     def search(self, query: str, source_filter: str | None = None, limit: int = 5) -> list[dict[str, Any]]:
         if not self.available():
-            return []
-        if self._validate_api_service_config():
-            return []
+            raise ServiceConfigurationError("Qdrant hybrid retrieval dependencies are not installed.")
+        validation_error = self._validate_api_service_config()
+        if validation_error:
+            raise ServiceConfigurationError(validation_error)
         try:
             vector_store = self._get_vector_store()
             docs = vector_store.similarity_search(query, k=limit * 4)
-        except Exception:
-            return []
+        except Exception as exc:
+            raise ServiceConfigurationError(f"Qdrant hybrid retrieval request failed: {type(exc).__name__}") from exc
 
         results: list[dict[str, Any]] = []
         for rank, doc in enumerate(docs, start=1):
@@ -177,11 +179,7 @@ class QdrantHybridService:
                 api_key=self.settings.qdrant_api_key or None,
             )
         else:
-            if self.settings.require_api_services:
-                raise RuntimeError("QDRANT_URL is required when REQUIRE_API_SERVICES=true")
-            qdrant_path = self.project_root / self.settings.qdrant_db_path
-            qdrant_path.parent.mkdir(parents=True, exist_ok=True)
-            self._client = QdrantClient(path=str(qdrant_path))
+            raise RuntimeError("QDRANT_URL is required for managed Qdrant retrieval.")
         return self._client
 
     def _get_vector_store(self):
@@ -261,16 +259,7 @@ class QdrantHybridService:
                 api_key=self.settings.mistral_api_key,
             )
         else:
-            if self.settings.require_api_services:
-                raise RuntimeError(f"Unsupported API embedding provider: {provider}")
-            model_name = self.settings.embedding_model
-            if model_name.startswith("sentence-transformers/"):
-                model_name = model_name.split("/", 1)[1]
-            self._dense_embeddings = HuggingFaceEmbeddings(
-                model_name=model_name,
-                model_kwargs={"local_files_only": True},
-                encode_kwargs={"normalize_embeddings": True},
-            )
+            raise RuntimeError(f"Unsupported API embedding provider: {provider}")
         return self._dense_embeddings
 
     def _get_sparse_embeddings(self):
@@ -281,15 +270,15 @@ class QdrantHybridService:
     def _embedding_provider(self) -> str:
         provider = self.settings.embedding_provider.lower()
         if provider == "auto":
-            return "openai" if self.settings.openai_api_key else "huggingface"
+            return "openai"
         return provider
 
     def _validate_api_service_config(self) -> str | None:
-        if not self.settings.require_api_services:
-            return None
         missing: list[str] = []
         if not self.settings.qdrant_url:
             missing.append("QDRANT_URL")
+        if not self.settings.qdrant_api_key:
+            missing.append("QDRANT_API_KEY")
         provider = self._embedding_provider()
         if provider == "openai" and not self.settings.openai_api_key:
             missing.append("OPENAI_API_KEY")
@@ -308,6 +297,8 @@ class QdrantHybridService:
             missing.append("GEMINI_API_KEY")
         elif provider == "mistral" and not self.settings.mistral_api_key:
             missing.append("MISTRAL_API_KEY")
+        elif provider not in {"openai", "azure_openai", "cohere", "voyage", "google", "mistral"}:
+            missing.append(f"UNSUPPORTED_API_EMBEDDING_PROVIDER:{provider}")
         if missing:
             return f"missing_api_service_config:{','.join(missing)}"
         return None

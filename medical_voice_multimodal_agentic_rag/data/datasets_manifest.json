@@ -114,6 +114,128 @@
       "target_dir": "slake",
       "license_note": "Download links are hosted by dataset authors; verify terms.",
       "priority": 10
+    },
+    {
+      "id": "medquad",
+      "name": "MedQuAD",
+      "task": ["agentic_rag", "patient_education", "medical_qa", "grounded_qa"],
+      "access": "auto_download",
+      "url": "https://codeload.github.com/abachaa/MedQuAD/zip/refs/heads/master",
+      "archive": "medquad-master.zip",
+      "target_dir": "medquad",
+      "license_note": "Repository README states CC BY 4.0; three MedlinePlus-derived subsets omit answers and keep source URLs for compliant crawling.",
+      "priority": 11
+    },
+    {
+      "id": "primock57",
+      "name": "PriMock57",
+      "task": ["stt", "clinical_conversation", "soap_note_generation", "consultation_eval"],
+      "access": "paper_link",
+      "url": "https://arxiv.org/abs/2204.00333",
+      "target_dir": "primock57",
+      "license_note": "Paper describes 57 mocked primary-care consultations with audio, transcripts, and consultation notes; obtain the release from the authors or linked project materials.",
+      "priority": 12
+    },
+    {
+      "id": "emrqa",
+      "name": "emrQA repository",
+      "task": ["clinical_rag", "ehr_qa", "clinical_reasoning", "qa_eval"],
+      "access": "auto_download_code_only",
+      "url": "https://codeload.github.com/panushri25/emrQA/zip/refs/heads/master",
+      "archive": "emrqa-master.zip",
+      "target_dir": "emrqa",
+      "license_note": "Repository contains generation scripts and release notes; the full dataset still depends on the underlying i2b2/n2c2 source data agreements.",
+      "priority": 13
+    },
+    {
+      "id": "pubmed_baseline",
+      "name": "PubMed annual baseline",
+      "task": ["biomedical_ir", "retrieval_corpus", "literature_grounding", "agentic_rag"],
+      "access": "bulk_ftp",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/download/",
+      "target_dir": "pubmed_baseline",
+      "license_note": "NLM provides a yearly XML baseline plus daily updates; best used as a local biomedical citation-and-abstract corpus rather than an eval benchmark.",
+      "priority": 14
+    },
+    {
+      "id": "pmc_oa_bioc",
+      "name": "PMC Open Access BioC",
+      "task": ["biomedical_ir", "full_text_corpus", "citation_grounding", "agentic_rag"],
+      "access": "bulk_ftp",
+      "url": "https://www.ncbi.nlm.nih.gov/research/bionlp/APIs/BioC-PMC/",
+      "target_dir": "pmc_oa_bioc",
+      "license_note": "Large full-text biomedical corpus available in BioC XML or JSON through API and FTP bulk dumps; check PMC subset terms for downstream reuse.",
+      "priority": 15
+    },
+    {
+      "id": "dailymed_spl",
+      "name": "DailyMed SPL drug labels",
+      "task": ["medication_safety", "drug_labels", "grounded_qa", "agentic_rag"],
+      "access": "bulk_https_zip",
+      "url": "https://dailymed.nlm.nih.gov/dailymed/spl-resources-all-drug-labels.cfm",
+      "target_dir": "dailymed_spl",
+      "license_note": "NLM publishes daily, weekly, monthly, and full-release SPL bundles; ideal for source-grounded medication indications, warnings, and dosage text.",
+      "priority": 16
+    },
+    {
+      "id": "chestxray14",
+      "name": "NIH ChestXray14",
+      "task": ["radiology", "vision_pretraining", "cxr_classification"],
+      "access": "manual_download",
+      "url": "https://nihcc.app.box.com/v/ChestXray-NIHCC",
+      "target_dir": "chestxray14",
+      "license_note": "Classic open chest X-ray benchmark linked from the original paper; useful for vision pretraining, but label quality is weaker than report-grounded datasets such as MIMIC-CXR-JPG or Chest ImaGenome.",
+      "priority": 17
+    },
+    {
+      "id": "chexpert",
+      "name": "CheXpert",
+      "task": ["radiology", "vision_eval", "cxr_classification", "uncertainty_modeling"],
+      "access": "manual_download",
+      "url": "https://stanfordmlgroup.github.io/competitions/chexpert/",
+      "target_dir": "chexpert",
+      "license_note": "Stanford chest X-ray dataset with uncertainty labels and radiologist reference sets; request or download via the official page.",
+      "priority": 18
+    },
+    {
+      "id": "padchest",
+      "name": "PadChest",
+      "task": ["radiology", "multilingual_reports", "vision_eval", "image_report_grounding"],
+      "access": "research_agreement",
+      "url": "https://bimcv.cipf.es/bimcv-projects/padchest/",
+      "target_dir": "padchest",
+      "license_note": "Free for research, but full clinical database access requires accepting the research use agreement; includes Spanish radiology reports and UMLS-aligned labels.",
+      "priority": 19
+    },
+    {
+      "id": "mimic_cxr_jpg",
+      "name": "MIMIC-CXR-JPG",
+      "task": ["multimodal_rag", "radiology", "image_report_grounding", "vision_eval"],
+      "access": "credentialed_physionet",
+      "url": "https://physionet.org/content/mimic-cxr-jpg/2.1.0/",
+      "target_dir": "mimic_cxr_jpg",
+      "license_note": "Credentialed PhysioNet access; processed JPG version of MIMIC-CXR with structured labels and recommended splits.",
+      "priority": 20
+    },
+    {
+      "id": "chest_imagenome",
+      "name": "Chest ImaGenome",
+      "task": ["multimodal_rag", "radiology", "scene_graph_grounding", "vision_language"],
+      "access": "credentialed_physionet",
+      "url": "https://physionet.org/content/chest-imagenome/1.0.0/",
+      "target_dir": "chest_imagenome",
+      "license_note": "Credentialed PhysioNet access; scene-graph style local labels and comparison relations built on top of MIMIC-CXR.",
+      "priority": 21
+    },
+    {
+      "id": "ehrxqa",
+      "name": "EHRXQA",
+      "task": ["multimodal_rag", "ehr_qa", "table_image_reasoning", "clinical_reasoning"],
+      "access": "credentialed_physionet",
+      "url": "https://physionet.org/content/ehrxqa/1.0.0/",
+      "target_dir": "ehrxqa",
+      "license_note": "Credentialed PhysioNet access; multimodal EHR question answering benchmark over MIMIC-IV, MIMIC-CXR, and Chest ImaGenome.",
+      "priority": 22
     }
   ]
 }

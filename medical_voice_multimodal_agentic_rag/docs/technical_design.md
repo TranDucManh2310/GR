@@ -33,6 +33,7 @@ FastAPI
   /chat/multimodal
     -> image intake
     -> vision observations
+    -> API multimodal-embedding late-interaction search over approved indexed assets
     -> same medical agent graph
 
   /documents/ingest
@@ -46,6 +47,12 @@ FastAPI
 
   /documents/{document_id}/chunks
     -> inspect child chunks/snippets
+
+  /visual/index
+    -> admin-protected visual asset indexing and inspection
+
+  /visual/search/upload
+    -> admin-protected image-to-image/text-to-image visual retrieval test
 
   DELETE /documents/{document_id}
     -> admin-protected removal from retrieval index
@@ -170,7 +177,7 @@ Current prototype:
 - Uses medical-structure-aware parent chunks, child chunks for precise search, and parent chunks for answer context.
 - Preserves PDF page markers, clinical section headings, bullets, table-like rows, and dosage lines before fallback word-window splitting.
 - Production mode uses Qdrant Cloud hybrid dense+sparse retrieval, OpenAI embeddings, child chunks for search, and parent chunks for answer context.
-- Retrieval fetches more candidates than the final top-k and applies a medical lexical reranker plus MMR diversification before answer generation.
+- Retrieval fetches more candidates than the final top-k, applies medical lexical scoring, optionally applies neural reranking, then applies MMR diversification before answer generation.
 - Upload/ingest writes new documents into the same index and the agent can cite them immediately.
 
 API-service production settings:
@@ -186,8 +193,27 @@ SPARSE_WEIGHT=0.35
 USE_MMR_RERANKING=true
 RERANK_CANDIDATE_MULTIPLIER=4
 MMR_LAMBDA=0.72
+NEURAL_RERANKING_ENABLED=true
+RERANKER_PROVIDER=auto
+RERANKER_MODEL=rerank-v4.0-pro
+VOYAGE_RERANK_MODEL=rerank-2.5
+OPENAI_RERANK_MODEL=gpt-5.5
+LOCAL_RERANKER_ENABLED=false
+LOCAL_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
+RERANKER_MAX_CANDIDATES=40
+RERANKER_WEIGHT=0.72
+COHERE_API_KEY=...
+VOYAGE_API_KEY=...
 QDRANT_URL=https://YOUR_CLUSTER.qdrant.io
 QDRANT_API_KEY=...
+VISUAL_SEARCH_ENABLED=true
+VISUAL_INDEX_PATH=./storage/visual_index
+VISUAL_EMBEDDING_PROVIDER=voyage
+VISUAL_EMBEDDING_MODEL=voyage-multimodal-3.5
+VISUAL_EMBEDDING_TIMEOUT_SECONDS=45
+VISUAL_LATE_INTERACTION_GRID=3
+VISUAL_TOP_K=4
+VISUAL_MIN_SCORE=0.18
 ```
 
 When these keys are absent, `/api/v1/documents/index` returns
@@ -222,6 +248,8 @@ Current implementation:
 - Drug-safety sections such as dosage, contraindications, warnings, adverse reactions, and interactions target about 220-word parent chunks and 75-word child chunks.
 - Heading, paragraph, sentence, bullet, dosage, and table-row boundaries are preferred before fixed word windows.
 - Chunks carry medical metadata including `section_type`, `clinical_tags`, `has_table`, `has_dosage`, and `chunk_role`.
+- Reranking uses a provider chain: Cohere `rerank-v4.0-pro` when `COHERE_API_KEY` is configured, Voyage `rerank-2.5` when `VOYAGE_API_KEY` is configured, OpenAI `gpt-5.5` LLM reranking when only `OPENAI_API_KEY` is configured, optional local `BAAI/bge-reranker-v2-m3`, then medical lexical/MMR fallback.
+- External rerank providers receive query text and candidate snippets, so PHI-bearing deployments require de-identification or a suitable data-use agreement.
 
 ## Local Dataset Layout
 
@@ -261,17 +289,26 @@ with a domain-reviewed test set.
 
 ## Multimodal Policy
 
-Production multimodal mode uses `VISION_MODEL` through API service:
+Production multimodal mode uses `VISION_MODEL` through API service plus an
+optional native visual retrieval index:
 
 - Extract safe, objective image/document observations.
 - Perform OCR-like text extraction when visible.
+- Search approved indexed visual assets with API-backed multimodal embeddings over full-image and tiled vectors.
+- Use late-interaction MaxSim so query regions can match relevant image regions.
 - Feed the observation into the medical agentic RAG graph.
 - Retrieve/cite medical evidence before answering.
 
-The implemented multimodal search path is vision-to-text-to-RAG: the image is
-converted into safe observations first, then those observations are fused with
-the user question and searched against the medical text index. It is not yet a
-CLIP/late-interaction image-vector index over stored visual assets.
+The implemented multimodal search path now has two layers:
+
+1. Vision-to-text-to-RAG: the image is converted into safe observations first,
+   then those observations are fused with the user question and searched against
+   the medical text index.
+2. Native image-vector search: admin-approved visual assets are embedded through
+   an API service. Each asset stores one full-image vector plus grid-tile vectors;
+   uploaded query images are embedded through the same API and ranked with
+   late-interaction MaxSim before answer generation. User chat images are not
+   automatically stored.
 
 Safe prototype tasks:
 

@@ -12,19 +12,25 @@ class MedicalToolFactory:
         self.grounding_service = GroundingService()
 
     def create_tools(self) -> list:
+        # A small set of DISTINCT actions the agent actually chooses between:
+        # semantic search (repeatable for multi-hop / query reformulation),
+        # parent-context expansion, and drug-safety lookup. Redundant aliases
+        # (search_guidelines/retrieve_section) and trivial/duplicate helpers
+        # (summarize_patient_context/grounded_answer_verifier) are intentionally
+        # not exposed to the LLM to keep tool selection meaningful.
         return [
             tool("search_child_chunks")(self.search_child_chunks),
             tool("retrieve_parent_chunks")(self.retrieve_parent_chunks),
-            tool("search_guidelines")(self.search_guidelines),
-            tool("retrieve_section")(self.retrieve_section),
             tool("check_drug_info")(self.check_drug_info),
-            tool("summarize_patient_context")(self.summarize_patient_context),
-            tool("grounded_answer_verifier")(self.grounded_answer_verifier),
         ]
 
-    def search_guidelines(self, query: str, limit: int = 5) -> str:
+    def search_guidelines(self, query: str, source_filter: str | None = None, limit: int = 5) -> str:
         """Search guideline and policy chunks in the medical knowledge base."""
-        results = self.retrieval_service.search_guidelines(query=query, limit=limit)
+        results = self.retrieval_service.search_guidelines(
+            query=query,
+            source_filter=source_filter,
+            limit=limit,
+        )
         if not results:
             return "NO_RELEVANT_GUIDELINES"
         return "\n\n".join(
@@ -36,9 +42,15 @@ class MedicalToolFactory:
             ]
         )
 
-    def search_child_chunks(self, query: str, limit: int = 5) -> str:
-        """Search child chunks before retrieving full parent context."""
-        results = self.retrieval_service.search_child_chunks(query=query, limit=limit)
+    def search_child_chunks(self, query: str, source_filter: str | None = None, limit: int = 5) -> str:
+        """Tìm kiếm ngữ nghĩa các đoạn bằng chứng y tế liên quan tới truy vấn.
+        Được phép gọi NHIỀU LẦN với truy vấn diễn đạt lại hoặc làm hẹp để đào sâu
+        hoặc bao phủ thêm khía cạnh (multi-hop). Trả về các đoạn con kèm Parent ID."""
+        results = self.retrieval_service.search_child_chunks(
+            query=query,
+            source_filter=source_filter,
+            limit=limit,
+        )
         if not results:
             return "NO_RELEVANT_CHUNKS"
         return "\n\n".join(
@@ -66,7 +78,8 @@ class MedicalToolFactory:
         )
 
     def retrieve_parent_chunks(self, parent_id: str) -> str:
-        """Retrieve a full parent chunk by parent ID."""
+        """Lấy toàn bộ ngữ cảnh cha (đoạn đầy đủ) cho một Parent ID lấy từ
+        search_child_chunks, khi cần chi tiết hơn đoạn trích ngắn."""
         context = self.retrieval_service.retrieve_parent_chunks(parent_id)
         if not context:
             return "NO_PARENT_DOCUMENT"
@@ -78,7 +91,8 @@ class MedicalToolFactory:
         )
 
     def check_drug_info(self, query: str) -> str:
-        """Check medication-related safety information."""
+        """Tra cứu thông tin an toàn thuốc (mức nguy cơ, cảnh báo) cho một thuốc
+        hoặc câu hỏi liên quan tới thuốc/liều."""
         result = self.retrieval_service.check_drug_info(query)
         evidence = (result.get("matched_context") or {}).get("snippet", "Không tìm thấy bằng chứng cụ thể.")
         return (

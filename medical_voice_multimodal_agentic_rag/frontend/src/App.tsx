@@ -1,4 +1,4 @@
-import { ChangeEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -159,6 +159,128 @@ function stringifyValue(value: unknown) {
   if (value === null || value === undefined || value === "") return "N/A";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
   return JSON.stringify(value);
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const pattern = /\*\*([^*]+)\*\*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    nodes.push(<strong key={`strong-${match.index}`} className="font-semibold">{match[1]}</strong>);
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+
+  return nodes;
+}
+
+function MarkdownText({ content }: { content: string }) {
+  const blocks: ReactNode[] = [];
+  const paragraphLines: string[] = [];
+  const bulletLines: string[] = [];
+  const orderedLines: string[] = [];
+  let orderedStart = 1;
+  let nextOrderedNumber = 1;
+
+  const flushParagraph = () => {
+    if (!paragraphLines.length) return;
+    blocks.push(<p key={`p-${blocks.length}`}>{renderInlineMarkdown(paragraphLines.join(" "))}</p>);
+    paragraphLines.length = 0;
+  };
+
+  const flushBullets = () => {
+    if (!bulletLines.length) return;
+    blocks.push(
+      <ul key={`ul-${blocks.length}`} className="list-disc space-y-1 pl-5">
+        {bulletLines.map((item, index) => (
+          <li key={`${index}-${item.slice(0, 16)}`}>{renderInlineMarkdown(item)}</li>
+        ))}
+      </ul>
+    );
+    bulletLines.length = 0;
+  };
+
+  const flushOrdered = () => {
+    if (!orderedLines.length) return;
+    blocks.push(
+      <ol key={`ol-${blocks.length}`} start={orderedStart} className="list-decimal space-y-1 pl-5">
+        {orderedLines.map((item, index) => (
+          <li key={`${index}-${item.slice(0, 16)}`}>{renderInlineMarkdown(item)}</li>
+        ))}
+      </ol>
+    );
+    orderedLines.length = 0;
+  };
+
+  const flushLists = () => {
+    flushBullets();
+    flushOrdered();
+  };
+
+  for (const rawLine of content.replace(/\r\n/g, "\n").split("\n")) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushParagraph();
+      flushLists();
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,6})\s*(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushLists();
+      nextOrderedNumber = 1;
+      const level = heading[1].length;
+      blocks.push(
+        <h3
+          key={`h-${blocks.length}`}
+          className={cn(
+            "font-semibold leading-snug",
+            level <= 2 ? "pt-1 text-[0.95rem]" : "text-sm",
+          )}
+        >
+          {renderInlineMarkdown(heading[2])}
+        </h3>
+      );
+      continue;
+    }
+
+    const bullet = line.match(/^[-*\u2022]\s+(.+)$/);
+    if (bullet) {
+      flushParagraph();
+      flushOrdered();
+      bulletLines.push(bullet[1]);
+      continue;
+    }
+
+    const ordered = line.match(/^\d+[.)]\s+(.+)$/);
+    if (ordered) {
+      flushParagraph();
+      flushBullets();
+      if (!orderedLines.length) {
+        orderedStart = nextOrderedNumber;
+      }
+      orderedLines.push(ordered[1]);
+      nextOrderedNumber += 1;
+      continue;
+    }
+
+    flushLists();
+    paragraphLines.push(line);
+  }
+
+  flushParagraph();
+  flushLists();
+
+  return <div className="space-y-3 break-words leading-relaxed">{blocks}</div>;
 }
 
 function getSelectedMessage(messages: ChatMessage[], selectedIndex: number | null) {
@@ -961,6 +1083,7 @@ function RagPage({ state }: { state: AppState }) {
     if (event.key === "Enter") void state.sendChat();
   }
 
+<<<<<<< HEAD
   const queryComposer = (
     <>
       <Card>
@@ -1007,6 +1130,8 @@ function RagPage({ state }: { state: AppState }) {
     </>
   );
 
+=======
+>>>>>>> 0f3d2b0 ( update agent loop)
   return (
     <main className="container px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-16">
       <PageHeading eyebrow="Medical multimodal retrieval" title="Medical Agentic Search">
@@ -1066,12 +1191,53 @@ function RagPage({ state }: { state: AppState }) {
           </Card>
           <Button asChild variant="outline" className="w-full"><NavLink to="/documents"><Upload className="h-4 w-4" /> Manage documents</NavLink></Button>
         </aside>
-        <section className="lg:col-span-5">
+        <section className="flex min-w-0 flex-col lg:col-span-6">
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
             <h2 className="flex items-center gap-2 font-heading text-lg font-semibold"><MessageSquare className="h-5 w-5" /> Conversation</h2>
             <span className="max-w-full text-left text-xs leading-relaxed text-muted-foreground sm:max-w-64 sm:text-right">{state.ragStatusMessage}</span>
           </div>
-          <div className="space-y-4">
+          <Card className="order-2 mt-4">
+            <CardContent className="space-y-3 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    value={state.query}
+                    onChange={(event) => state.setQuery(event.target.value)}
+                    onKeyDown={handleQueryKeyDown}
+                    placeholder="Enter a clinical question..."
+                    className="w-full rounded-lg border border-input bg-background py-3 pl-11 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <Button onClick={state.sendChat} disabled={!state.query.trim() || state.isLoading} className="h-auto w-full px-6 sm:w-auto">
+                  {state.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {state.isLoading ? "Running" : "Search"}
+                </Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-dashed bg-background px-3 py-2 text-sm text-muted-foreground hover:border-primary/50 hover:text-primary">
+                  <Image className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{state.imageFile?.name || "Attach medical image or document screenshot"}</span>
+                  <input className="hidden" type="file" accept="image/*" onChange={state.handleImageChange} />
+                </label>
+                {state.imageFile && (
+                  <Button variant="outline" onClick={state.clearImage} className="h-12 sm:w-12">
+                    <X className="h-4 w-4" />
+                    <span className="sm:hidden">Remove image</span>
+                  </Button>
+                )}
+              </div>
+              {state.imagePreviewUrl && (
+                <div className="overflow-hidden rounded-lg border bg-muted/30">
+                  <img src={state.imagePreviewUrl} alt="Attached medical input preview" className="max-h-56 w-full object-contain" />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {EXAMPLE_QUESTIONS.map((question) => <Button key={question} variant="outline" size="sm" onClick={() => state.setQuery(question)}>{question}</Button>)}
+              </div>
+            </CardContent>
+          </Card>
+          <div className="order-1 space-y-4">
             {state.messages.length === 0 && !state.isLoading && <div className="rounded-xl border border-dashed py-14 text-center text-sm text-muted-foreground">Ask a question to start medical document retrieval.</div>}
             {state.messages.map((message, index) => (
               <div key={`${message.role}-${index}`} className={cn("flex flex-col gap-1", message.role === "user" ? "items-end" : "items-start")}>
@@ -1079,11 +1245,45 @@ function RagPage({ state }: { state: AppState }) {
                   <button className={cn("mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", message.role === "user" ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary")} onClick={() => state.setSelectedIndex(index)}>
                     {message.role === "assistant" ? <Bot className="h-4 w-4" /> : <User className="h-4 w-4" />}
                   </button>
-                  <button className={cn("min-w-0 flex-1 rounded-xl border bg-surface p-4 text-left text-sm shadow-sm", message.role === "user" && "border-primary bg-primary text-primary-foreground", state.selectedIndex === index && message.role === "assistant" && "border-primary shadow-card")} onClick={() => state.setSelectedIndex(index)}>
-                    <span className="whitespace-pre-wrap">{message.content}</span>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className={cn("min-w-0 flex-1 cursor-pointer rounded-xl border bg-surface p-4 text-left text-sm shadow-sm", message.role === "user" && "border-primary bg-primary text-primary-foreground", state.selectedIndex === index && message.role === "assistant" && "border-primary shadow-card")}
+                    onClick={() => state.setSelectedIndex(index)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        state.setSelectedIndex(index);
+                      }
+                    }}
+                  >
+                    {message.role === "assistant" ? <MarkdownText content={message.content} /> : <span className="whitespace-pre-wrap break-words">{message.content}</span>}
                     {message.role === "user" && message.attachmentName && <small className="mt-2 flex items-center gap-1 opacity-80"><Image className="h-3 w-3" /> {message.attachmentName}</small>}
-                    {message.role === "assistant" && (message.citations?.length || 0) > 0 && <small className="mt-2 block text-muted-foreground">{message.citations?.length} citation(s)</small>}
-                  </button>
+                    {message.role === "assistant" && (
+                      <div className="mt-4 space-y-3 border-t pt-3">
+                        <div className="flex flex-wrap gap-2 text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
+                          {message.safety?.category && <span className="rounded-md bg-muted px-2 py-1">Safety: {stringifyValue(message.safety.category)}</span>}
+                          {message.grounding?.status && <span className="rounded-md bg-muted px-2 py-1">Evidence: {stringifyValue(message.grounding.status)}</span>}
+                        </div>
+                        {(message.citations?.length || 0) > 0 && (
+                          <details className="group rounded-lg border bg-muted/20 p-3" open={state.selectedIndex === index}>
+                            <summary className="cursor-pointer text-xs font-semibold text-muted-foreground group-open:text-foreground">
+                              {message.citations?.length} citation(s)
+                            </summary>
+                            <div className="mt-3 grid gap-2">
+                              {message.citations?.slice(0, 3).map((citation, citationIndex) => (
+                                <article className="rounded-md border bg-background p-3 text-xs" key={`${citation.source}-${citationIndex}`}>
+                                  <strong className="block truncate">{citation.source}</strong>
+                                  <span className="mt-1 block text-muted-foreground">{citation.section || "Unknown section"}{citation.page ? ` - page ${citation.page}` : ""}</span>
+                                  <p className="mt-2 leading-relaxed text-muted-foreground">{citation.snippet || "No snippet."}</p>
+                                </article>
+                              ))}
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 {message.role === "assistant" && message.cacheId && (
                   <div className="ml-12 flex gap-3 text-xs text-muted-foreground">
@@ -1097,9 +1297,9 @@ function RagPage({ state }: { state: AppState }) {
           </div>
           <div className="mt-6 space-y-4">{queryComposer}</div>
         </section>
-        <aside className="lg:col-span-4">
+        <aside className="lg:col-span-3">
           <Card className="lg:sticky lg:top-20">
-            <CardHeader className="border-b bg-muted/30 p-4 sm:p-6"><CardTitle className="flex items-center gap-2 text-sm"><ClipboardList className="h-4 w-4" /> Document Evidence</CardTitle></CardHeader>
+            <CardHeader className="border-b bg-muted/30 p-4 sm:p-6"><CardTitle className="flex items-center gap-2 text-sm"><ClipboardList className="h-4 w-4" /> Inspector</CardTitle></CardHeader>
             <CardContent className="space-y-6 p-4 sm:p-6">
               <section>
                 <h3 className="mb-3 flex items-center gap-2 text-xs font-extrabold uppercase text-muted-foreground"><ShieldCheck className="h-4 w-4" /> Safety & Grounding</h3>

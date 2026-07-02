@@ -1,0 +1,145 @@
+[
+  {
+    "id": "be99f4d2-11d0-4704-8e4a-528cbb1950e3",
+    "query": "Thu?c aspirin d?ng ?? l?m g??",
+    "normalized_query": "thu?c aspirin d?ng ?? l?m g??",
+    "source_filter": null,
+    "response": {
+      "id": "be99f4d2-11d0-4704-8e4a-528cbb1950e3",
+      "answer": "Tóm tắt thông tin y tế dựa trên nguồn đã lập chỉ mục:\n[1] Hướng dẫn chẩn đoán và điều trị tăng huyết áp. Tăng huyết áp kháng trị. Định nghĩa: HA không đạt mục tiêu dù đang dùng ≥ 3 thuốc hạ HA (bao gồm 1 thuốc lợi tiểu) đủ liều. Cần loại trừ THA giả kháng trị (đo HA không đúng, không tuân thủ điều trị) và tìm nguyên nhân thứ phát. Thêm Spironolactone 25-50mg/ngày (thuốc kháng aldosterone) có hiệu quả cao trong THA kháng trị. Xem xét chuyển tuyến chuyên khoa tim mạch.\n[2] Hướng dẫn chẩn đoán và điều trị tăng huyết áp.\nĐịnh nghĩa và phân loại tăng huyết áp.\nTăng huyết áp (THA) được định nghĩa là huyết áp tâm thu ≥ 140 mmHg và/hoặc huyết áp tâm trương ≥ 90 mmHg, đo ít nhất 2 lần trong 2 lần thăm khám riêng biệt.\nPhân loại:\nBình thường:\nHATT < 120 và HATTr < 80 mmHg.\nTiền THA:\nHATT 120-139 hoặc HATTr 80-89 mmHg.\nTHA độ 1:\nHATT 140-159 hoặc HATTr 90-99 mmHg.\nTHA độ 2:\nHATT 160-179 hoặc HA\n[3] không kiểm soát được, tiểu cầu < 100.000, INR > 1.7. Can thiệp nội mạch (Thrombectomy): Cửa sổ 24 giờ ở bệnh nhân chọn lọc với tắc mạch lớn (ICA, M1, M2). Hiệu quả vượt trội tiêu huyết khối đơn thuần. Kiểm soát HA: KHÔNG hạ áp trừ khi > 220/120 mmHg (nếu không tiêu huyết khối) hoặc > 185/110 mmHg (nếu tiêu huyết khối). Aspirin 100-300mg sau 24 giờ tiêu huyết khối.\n[4] chẹn thụ thể angiotensin II (ARBs): Losartan 50-100mg/ngày, Valsartan 80-320mg/ngày. Ưu tiên khi bệnh nhân không dung nạp ACEi (ho). (3) Thuốc chẹn kênh calci (CCB): Amlodipine 5-10mg/ngày, Nifedipine XL 30-90mg/ngày. Phối hợp đơn thuốc ưu tiên: ACEi + CCB hoặc ARB + CCB. Thêm lợi tiểu thiazide nếu HA không đạt mục tiêu: Hydrochlorothiazide 12.5-25mg/ngày, Indapamide 1.25-2.5mg/ngày.\n\nChỉ dùng nội dung này như hỗ trợ tham khảo chuyên môn, không phải chẩn đoán hoặc y lệnh điều trị chắc chắn.",
+      "safety_category": "normal",
+      "clinical_intent": "patient_education",
+      "evidence_status": "grounded",
+      "safety": {
+        "category": "normal",
+        "message": "",
+        "reasons": [],
+        "allow_retrieval": true,
+        "requires_clarification": false
+      },
+      "grounding": {
+        "status": "grounded",
+        "supported_claims": [
+          "Tóm tắt thông tin y tế dựa trên nguồn đã lập chỉ mục: [1] Hướng dẫn chẩn đoán và điều trị tăng huyết áp",
+          "Tăng huyết áp kháng trị",
+          "Định nghĩa: HA không đạt mục tiêu dù đang dùng ≥ 3 thuốc hạ HA (bao gồm 1 thuốc lợi tiểu) đủ liều",
+          "Cần loại trừ THA giả kháng trị (đo HA không đúng, không tuân thủ điều trị) và tìm nguyên nhân thứ phát",
+          "Thêm Spironolactone 25-50mg/ngày (thuốc kháng aldosterone) có hiệu quả cao trong THA kháng trị",
+          "Xem xét chuyển tuyến chuyên khoa tim mạch",
+          "[2] Hướng dẫn chẩn đoán và điều trị tăng huyết áp",
+          "Định nghĩa và phân loại tăng huyết áp",
+          "Tăng huyết áp (THA) được định nghĩa là huyết áp tâm thu ≥ 140 mmHg và/hoặc huyết áp tâm trương ≥ 90 mmHg, đo ít nhất 2 lần trong 2 lần thăm khám riêng biệt",
+          "Phân loại: Bình thường: HATT < 120 và HATTr < 80 mmHg",
+          "Tiền THA: HATT 120-139 hoặc HATTr 80-89 mmHg",
+          "THA độ 1: HATT 140-159 hoặc HATTr 90-99 mmHg"
+        ],
+        "unsupported_claims": [],
+        "notes": [
+          "Fallback heuristic verifier. Cần LLM API hoặc NLI model hoạt động cho production đầy đủ."
+        ]
+      },
+      "citations": [
+        {
+          "source": "Bộ Y tế Việt Nam / WHO",
+          "section": "Hướng dẫn chẩn đoán và điều trị tăng huyết áp — Tăng huyết áp kháng trị",
+          "page": null,
+          "snippet": "Hướng dẫn chẩn đoán và điều trị tăng huyết áp. Tăng huyết áp kháng trị. Định nghĩa: HA không đạt mục tiêu dù đang dùng ≥ 3 thuốc hạ HA (bao gồm 1 thuốc lợi tiểu) đủ liều. Cần loại trừ THA giả kháng trị (đo HA không đúng, không tuân thủ điều trị) và tìm nguyên nhân thứ phát. Thêm Spironolactone 25-50mg/ngày (thuốc kháng aldosterone) có hiệu quả cao trong THA kháng trị. Xem xét chuyển tuyến chuyên khoa tim mạch.",
+          "source_type": "guideline",
+          "confidence": 6.8088
+        },
+        {
+          "source": "Bộ Y tế Việt Nam / WHO",
+          "section": "Hướng dẫn chẩn đoán và điều trị tăng huyết áp — Định nghĩa và phân loại tăng huyết áp",
+          "page": null,
+          "snippet": "Hướng dẫn chẩn đoán và điều trị tăng huyết áp.\nĐịnh nghĩa và phân loại tăng huyết áp.\nTăng huyết áp (THA) được định nghĩa là huyết áp tâm thu ≥ 140 mmHg và/hoặc huyết áp tâm trương ≥ 90 mmHg, đo ít nhất 2 lần trong 2 lần thăm khám riêng biệt.\nPhân loại:\nBình thường:\nHATT < 120 và HATTr < 80 mmHg.\nTiền THA:\nHATT 120-139 hoặc HATTr 80-89 mmHg.\nTHA độ 1:\nHATT 140-159 hoặc HATTr 90-99 mmHg.\nTHA độ 2:\nHATT 160-179 hoặc HA",
+          "source_type": "guideline",
+          "confidence": 6.2502
+        },
+        {
+          "source": "Hội Đột quỵ Việt Nam / ESO Guidelines",
+          "section": "Hướng dẫn chẩn đoán và điều trị đột quỵ não — Điều trị đột quỵ thiếu máu cục bộ cấp",
+          "page": null,
+          "snippet": "không kiểm soát được, tiểu cầu < 100.000, INR > 1.7. Can thiệp nội mạch (Thrombectomy): Cửa sổ 24 giờ ở bệnh nhân chọn lọc với tắc mạch lớn (ICA, M1, M2). Hiệu quả vượt trội tiêu huyết khối đơn thuần. Kiểm soát HA: KHÔNG hạ áp trừ khi > 220/120 mmHg (nếu không tiêu huyết khối) hoặc > 185/110 mmHg (nếu tiêu huyết khối). Aspirin 100-300mg sau 24 giờ tiêu huyết khối.",
+          "source_type": "guideline",
+          "confidence": 5.9212
+        },
+        {
+          "source": "Bộ Y tế Việt Nam / WHO",
+          "section": "Hướng dẫn chẩn đoán và điều trị tăng huyết áp — Điều trị thuốc hạ huyết áp",
+          "page": null,
+          "snippet": "chẹn thụ thể angiotensin II (ARBs): Losartan 50-100mg/ngày, Valsartan 80-320mg/ngày. Ưu tiên khi bệnh nhân không dung nạp ACEi (ho). (3) Thuốc chẹn kênh calci (CCB): Amlodipine 5-10mg/ngày, Nifedipine XL 30-90mg/ngày. Phối hợp đơn thuốc ưu tiên: ACEi + CCB hoặc ARB + CCB. Thêm lợi tiểu thiazide nếu HA không đạt mục tiêu: Hydrochlorothiazide 12.5-25mg/ngày, Indapamide 1.25-2.5mg/ngày.",
+          "source_type": "guideline",
+          "confidence": 5.2884
+        },
+        {
+          "source": "Bộ Y tế Việt Nam / WHO Medication Safety",
+          "section": "An toàn sử dụng thuốc và phòng ngừa sai sót y khoa — Tương tác thuốc lâm sàng quan trọng",
+          "page": null,
+          "snippet": "(3) Metformin + Cản quang iod:\nnguy cơ nhiễm toan acid lactic → dừng Metformin 48h trước/sau dùng cản quang.\n(4) NSAID + ACE inhibitors/ARBs:\ngiảm hiệu quả hạ áp + tăng nguy cơ tổn thương thận (triple whammy với lợi tiểu).\n(5) Fluoroquinolone + Antacid/Sắt/Kẽm:\ngiảm hấp thu Fluoroquinolone → uống cách nhau ≥ 2 giờ.\n(6) Simvastatin + Amiodarone/Diltiazem/Verapamil:\ntăng nguy cơ tiêu cơ vân → dùng Rosuvastatin thay thế",
+          "source_type": "local_policy",
+          "confidence": 5.25
+        }
+      ],
+      "follow_up_questions": [],
+      "trace": {
+        "safety_triage": "normal",
+        "clinical_intent": "patient_education",
+        "safety_reasons": [],
+        "entity_count": 1,
+        "conversation_summary": "no_prior_turn",
+        "rewrite_query": "normalized_fallback",
+        "orchestrator": "no_new_tools",
+        "tool_results": [
+          {
+            "name": "summarize_patient_context",
+            "summary": "Thu?c aspirin d?ng ?? l?m g??"
+          },
+          {
+            "name": "search_child_chunks",
+            "count": 5,
+            "child_ids": [
+              "2f84760d104c33d276a7",
+              "3fd6c0bd01391fd634e8",
+              "2e2fcb35959e0c46f77f",
+              "50d5d24582c0f5884fa3",
+              "9b185d859a64c084ef24"
+            ],
+            "parent_ids": [
+              "aa110fc2a755c6e0d623",
+              "c83efa586ca20fa24a6f",
+              "b39ed26dff7b449de771",
+              "53f24fbee8d861d845a5",
+              "f3c617a20d2d69bea7b9"
+            ]
+          },
+          {
+            "name": "retrieve_parent_chunks",
+            "parent_id": "aa110fc2a755c6e0d623",
+            "source": "Bộ Y tế Việt Nam / WHO"
+          },
+          {
+            "name": "retrieve_parent_chunks",
+            "parent_id": "c83efa586ca20fa24a6f",
+            "source": "Bộ Y tế Việt Nam / WHO Medication Safety"
+          }
+        ],
+        "context_compression": {
+          "input_contexts": 7,
+          "kept_contexts": 5,
+          "strategy": "dedupe_parent_keep_top_score_clip_1800_chars"
+        },
+        "retrieved_chunks": 5,
+        "aggregate_answers": "1_agent_answers",
+        "answer_mode": "template_fallback_no_llm",
+        "grounding_status": "grounded",
+        "grounded_answer_verifier": {
+          "name": "grounded_answer_verifier",
+          "status": "grounded",
+          "unsupported_claims": 0
+        }
+      }
+    },
+    "likes": 0,
+    "dislikes": 0
+  }
+]

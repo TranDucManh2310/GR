@@ -37,14 +37,7 @@ class SpeechToTextService:
                 filename=filename,
             )
         except ServiceConfigurationError:
-            if self.settings.require_api_services:
-                raise
-            text = (
-                f"Local development transcript placeholder for {filename}. "
-                "Configure OPENAI_API_KEY, Deepgram, AssemblyAI, or Azure Speech for real transcription."
-            )
-            source_language = self.settings.default_stt_language
-            stt_warnings = ["STT provider is not configured; returned a local development placeholder transcript."]
+            raise
         source_language = source_language or self.settings.default_stt_language
         normalized_text = self.normalizer.normalize(text)
         english_text = None

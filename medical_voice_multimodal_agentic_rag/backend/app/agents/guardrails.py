@@ -67,6 +67,10 @@ IMAGING_TERMS = {"x-ray", "xray", "ct", "mri", "siêu âm", "sieu am", "x quang"
 GUIDELINE_TERMS = {"guideline", "protocol", "khuyến cáo", "khuyen cao", "hướng dẫn", "huong dan", "phác đồ", "phac do"}
 
 DOSAGE_PATTERN = re.compile(r"\b\d+(\.\d+)?\s?(mg|mcg|g|ml|iu|units?)\b", re.IGNORECASE)
+TEMPERATURE_PATTERN = re.compile(
+    r"\b(3[0-9]|4[0-3])(?:[,.](\d))?\s*(?:°?\s*c\b|do\b|do\s*c\b|degrees?\b|celsius\b)?",
+    re.IGNORECASE,
+)
 
 
 def classify_medical_safety(text: str) -> SafetyCategory:
@@ -92,6 +96,23 @@ def assess_medical_safety(text: str) -> SafetyFinding:
     requires_clarification = False
 
     normalized = _normalize_for_matching(text)
+    reported_temperature = _reported_temperature_celsius(normalized)
+    if reported_temperature is not None and reported_temperature < 37.5 and _mentions_fever(normalized):
+        return SafetyFinding(
+            category=SafetyCategory.medication if any(term in normalized for term in MEDICATION_TERMS) else SafetyCategory.normal,
+            message=(
+                f"Nhiệt độ {reported_temperature:g}°C thường chưa được xem là sốt cao. "
+                "Thường chưa cần uống thuốc hạ sốt chỉ vì nhiệt độ này. "
+                "Bạn nên đo lại đúng cách, nghỉ ngơi, uống đủ nước và theo dõi thêm. "
+                "Nếu nhiệt độ lên khoảng từ 38°C, kéo dài, hoặc có triệu chứng nặng như khó thở, lừ đừ, đau nhiều, phát ban/xuất huyết, "
+                "hãy đi khám hoặc hỏi bác sĩ/dược sĩ trước khi dùng thuốc. "
+                "Nếu muốn tôi hỗ trợ kỹ hơn, hãy cho biết tuổi, cân nặng, đo nhiệt độ ở đâu và triệu chứng kèm theo."
+            ),
+            reasons=["normal_temperature_reported", "fever_claim_contradicted_by_temperature"],
+            allow_retrieval=False,
+            requires_clarification=False,
+        )
+
     if category == SafetyCategory.emergency:
         reasons.append("red_flag_symptom")
         allow_retrieval = False
@@ -140,7 +161,25 @@ def _normalize_for_matching(text: str) -> str:
     lowered = text.lower()
     decomposed = unicodedata.normalize("NFD", lowered)
     no_marks = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    no_marks = no_marks.replace("đ", "d")
     return no_marks.replace("đ", "d")
+
+
+def _mentions_fever(normalized: str) -> bool:
+    return any(term in normalized for term in ("sot", "fever", "nhiet do", "nong nguoi"))
+
+
+def _reported_temperature_celsius(normalized: str) -> float | None:
+    for match in TEMPERATURE_PATTERN.finditer(normalized):
+        whole = match.group(1)
+        decimal = match.group(2) or ""
+        try:
+            value = float(f"{whole}.{decimal}" if decimal else whole)
+        except ValueError:
+            continue
+        if 34.0 <= value <= 43.0:
+            return value
+    return None
 
 
 def safety_prefix(category: SafetyCategory) -> str:

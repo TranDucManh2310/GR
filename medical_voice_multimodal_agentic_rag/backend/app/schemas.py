@@ -130,6 +130,36 @@ class MultimodalChatRequest(BaseModel):
     locale: str = "vi-VN"
 
 
+class VisualAsset(BaseModel):
+    id: str
+    source: str
+    mime_type: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    vector_count: int = 0
+    created_at: str | None = None
+
+
+class VisualSearchResult(VisualAsset):
+    score: float
+    max_score: float | None = None
+    mean_score: float | None = None
+    match_type: str = "image"
+
+
+class VisualIndexResponse(BaseModel):
+    status: str
+    asset_id: str | None = None
+    source: str | None = None
+    vector_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
+class VisualSearchResponse(BaseModel):
+    status: str
+    results: list[VisualSearchResult] = Field(default_factory=list)
+    diagnostics: dict[str, Any] = Field(default_factory=dict)
+
+
 class TranscriptionResponse(BaseModel):
     text: str
     normalized_text: str | None = None

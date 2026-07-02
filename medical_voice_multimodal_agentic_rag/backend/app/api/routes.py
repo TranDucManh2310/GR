@@ -1,6 +1,7 @@
 import base64
 import hmac
 import hashlib
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile
@@ -23,6 +24,8 @@ from app.schemas import (
     MultimodalChatRequest,
     SessionEndRequest,
     TranscriptionResponse,
+    VisualIndexResponse,
+    VisualSearchResponse,
 )
 from app.services.audit_service import AuditLogService
 from app.services.cache_service import SemanticCacheService
@@ -32,6 +35,7 @@ from app.services.multimodal_service import MultimodalService
 from app.services.runtime_services import conversation_store, retrieval_service
 from app.services.service_errors import ServiceConfigurationError
 from app.services.stt_service import SpeechToTextService
+from app.services.visual_search_service import VisualSearchService
 
 
 settings = get_settings()
@@ -43,10 +47,12 @@ cache_service = SemanticCacheService()
 document_service = DocumentService(retrieval_service=retrieval_service)
 stt_service = SpeechToTextService()
 ingest_service = IngestService(retrieval_service=retrieval_service)
-multimodal_service = MultimodalService(agent=agent)
+visual_search_service = VisualSearchService()
+multimodal_service = MultimodalService(agent=agent, visual_search_service=visual_search_service)
 
 ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json", ".html", ".htm"}
 ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4"}
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
 def _admin_token_from_header(x_admin_token: str | None, authorization: str | None) -> str | None:
@@ -66,6 +72,214 @@ def _require_admin(token: str | None) -> None:
 def _source_type_value(value: object) -> str:
     raw = str(value or "unknown")
     return raw if raw in {"guideline", "article", "clinical_note", "patient_education", "radiology_report", "local_policy", "unknown"} else "unknown"
+
+
+def _metadata_from_json(raw: str | None) -> dict:
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="metadata_json must be valid JSON") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="metadata_json must be a JSON object")
+    return data
+
+
+def _provider_error_detail(exc: Exception) -> str:
+    """Map an upstream model/provider failure to a safe, actionable message.
+
+    The agent calls external providers (OpenAI, Qdrant, rerankers). When one of
+    them fails we must return a normal HTTP error so the response still passes
+    through CORS and the frontend can show it, instead of an uncaught 500 that
+    the browser reports as a generic "Failed to fetch".
+    """
+    text = str(exc).lower()
+    if "insufficient_quota" in text or "exceeded your current quota" in text:
+        return (
+            "AI provider quota exhausted (HTTP 429 insufficient_quota). "
+            "Add billing/credits for the configured OPENAI_API_KEY, or use a funded key."
+        )
+    if "rate limit" in text or "rate_limit" in text or " 429" in text:
+        return "AI provider rate limit reached. Please retry in a moment."
+    if "invalid api key" in text or "incorrect api key" in text or "invalid_api_key" in text or " 401" in text:
+        return "AI provider rejected the API key. Verify OPENAI_API_KEY in backend/.env."
+    return f"Upstream AI provider request failed ({type(exc).__name__}). Check backend logs and provider configuration."
+
+
+def _missing_llm_config() -> list[str]:
+    provider = settings.llm_provider.lower().strip()
+    if provider == "openai":
+        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    if provider == "azure_openai":
+        missing = []
+        if not settings.azure_openai_endpoint:
+            missing.append("AZURE_OPENAI_ENDPOINT")
+        if not settings.azure_openai_api_key:
+            missing.append("AZURE_OPENAI_API_KEY")
+        if not settings.azure_openai_chat_deployment:
+            missing.append("AZURE_OPENAI_CHAT_DEPLOYMENT")
+        return missing
+    if provider == "anthropic":
+        return [] if settings.anthropic_api_key else ["ANTHROPIC_API_KEY"]
+    if provider == "gemini":
+        return [] if settings.gemini_api_key else ["GEMINI_API_KEY"]
+    if provider == "mistral":
+        return [] if settings.mistral_api_key else ["MISTRAL_API_KEY"]
+    return [f"UNSUPPORTED_LLM_PROVIDER:{settings.llm_provider}"]
+
+
+def _missing_stt_config() -> list[str]:
+    provider = settings.stt_provider.lower().strip()
+    if provider == "openai":
+        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    if provider == "deepgram":
+        return [] if settings.deepgram_api_key else ["DEEPGRAM_API_KEY"]
+    if provider == "assemblyai":
+        return [] if settings.assemblyai_api_key else ["ASSEMBLYAI_API_KEY"]
+    if provider == "azure_speech":
+        missing = []
+        if not settings.azure_speech_key:
+            missing.append("AZURE_SPEECH_KEY")
+        if not (settings.azure_speech_region or settings.azure_speech_endpoint):
+            missing.append("AZURE_SPEECH_REGION_OR_ENDPOINT")
+        return missing
+    return [f"UNSUPPORTED_STT_PROVIDER:{settings.stt_provider}"]
+
+
+def _missing_translation_config() -> list[str]:
+    provider = settings.translation_provider.lower().strip()
+    if provider == "openai":
+        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    if provider == "deepl":
+        return [] if settings.deepl_api_key else ["DEEPL_API_KEY"]
+    if provider == "google_translate":
+        return [] if settings.google_translate_api_key else ["GOOGLE_TRANSLATE_API_KEY"]
+    if provider == "azure_translator":
+        missing = []
+        if not settings.azure_translator_key:
+            missing.append("AZURE_TRANSLATOR_KEY")
+        if not settings.azure_translator_endpoint:
+            missing.append("AZURE_TRANSLATOR_ENDPOINT")
+        return missing
+    return [f"UNSUPPORTED_TRANSLATION_PROVIDER:{settings.translation_provider}"]
+
+
+def _missing_vision_config() -> list[str]:
+    provider = settings.vision_provider.lower().strip()
+    if provider == "openai":
+        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    if provider == "anthropic":
+        return [] if settings.anthropic_api_key else ["ANTHROPIC_API_KEY"]
+    if provider == "gemini":
+        return [] if settings.gemini_api_key else ["GEMINI_API_KEY"]
+    if provider == "azure_openai":
+        missing = []
+        if not settings.azure_openai_endpoint:
+            missing.append("AZURE_OPENAI_ENDPOINT")
+        if not settings.azure_openai_api_key:
+            missing.append("AZURE_OPENAI_API_KEY")
+        if not settings.azure_openai_vision_deployment:
+            missing.append("AZURE_OPENAI_VISION_DEPLOYMENT")
+        return missing
+    return [f"UNSUPPORTED_VISION_PROVIDER:{settings.vision_provider}"]
+
+
+def _missing_embedding_config() -> list[str]:
+    provider = settings.embedding_provider.lower().strip()
+    if provider == "auto":
+        provider = "openai"
+    if provider == "openai":
+        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    if provider == "azure_openai":
+        missing = []
+        if not settings.azure_openai_endpoint:
+            missing.append("AZURE_OPENAI_ENDPOINT")
+        if not settings.azure_openai_api_key:
+            missing.append("AZURE_OPENAI_API_KEY")
+        if not settings.azure_openai_embedding_deployment:
+            missing.append("AZURE_OPENAI_EMBEDDING_DEPLOYMENT")
+        return missing
+    if provider == "cohere":
+        return [] if settings.cohere_api_key else ["COHERE_API_KEY"]
+    if provider == "voyage":
+        return [] if settings.voyage_api_key else ["VOYAGE_API_KEY"]
+    if provider == "google":
+        return [] if settings.gemini_api_key else ["GEMINI_API_KEY"]
+    if provider == "mistral":
+        return [] if settings.mistral_api_key else ["MISTRAL_API_KEY"]
+    return [f"UNSUPPORTED_EMBEDDING_PROVIDER:{settings.embedding_provider}"]
+
+
+def _missing_retrieval_config() -> list[str]:
+    missing = list(_missing_embedding_config())
+    if not settings.qdrant_url:
+        missing.append("QDRANT_URL")
+    if not settings.qdrant_api_key:
+        missing.append("QDRANT_API_KEY")
+    return missing
+
+
+def _missing_visual_search_config() -> list[str]:
+    if not settings.visual_search_enabled:
+        return []
+    provider = settings.visual_embedding_provider.lower().strip()
+    if provider == "voyage":
+        missing = []
+        if not settings.voyage_api_key:
+            missing.append("VOYAGE_API_KEY")
+        if not settings.visual_embedding_model:
+            missing.append("VISUAL_EMBEDDING_MODEL")
+        return missing
+    return [f"UNSUPPORTED_VISUAL_EMBEDDING_PROVIDER:{settings.visual_embedding_provider}"]
+
+
+def _missing_reranker_config() -> list[str]:
+    if not settings.neural_reranking_enabled:
+        return []
+    provider = settings.reranker_provider.lower().strip()
+    if provider in {"none", "off", "disabled"}:
+        return []
+    if provider == "auto":
+        if settings.cohere_api_key or settings.voyage_api_key or settings.openai_api_key:
+            return []
+        return ["COHERE_API_KEY_OR_VOYAGE_API_KEY_OR_OPENAI_API_KEY"]
+    if provider == "cohere":
+        return [] if settings.cohere_api_key else ["COHERE_API_KEY"]
+    if provider == "voyage":
+        return [] if settings.voyage_api_key else ["VOYAGE_API_KEY"]
+    if provider in {"openai", "openai_llm", "llm"}:
+        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    return [f"UNSUPPORTED_RERANKER_PROVIDER:{settings.reranker_provider}"]
+
+
+def _missing_chat_config(*, include_vision: bool = False, include_visual_search: bool = False) -> list[str]:
+    missing = [*_missing_llm_config(), *_missing_retrieval_config(), *_missing_reranker_config()]
+    if include_vision:
+        missing.extend(_missing_vision_config())
+    if include_visual_search:
+        missing.extend(_missing_visual_search_config())
+    return sorted(set(missing))
+
+
+def _missing_api_service_config() -> list[str]:
+    missing = [
+        *_missing_llm_config(),
+        *_missing_stt_config(),
+        *_missing_translation_config(),
+        *_missing_vision_config(),
+        *_missing_retrieval_config(),
+        *_missing_visual_search_config(),
+        *_missing_reranker_config(),
+    ]
+    return sorted(set(missing))
+
+
+def _require_runtime_services(service_name: str, missing: list[str]) -> None:
+    if not missing:
+        return
+    joined = ", ".join(sorted(set(missing)))
+    raise HTTPException(status_code=503, detail=f"{service_name} is not configured. Missing: {joined}")
 
 
 async def _read_upload(
@@ -94,18 +308,23 @@ async def _read_upload(
 
 @router.get("/status")
 async def agent_status() -> dict[str, object]:
+    missing = _missing_api_service_config()
     return {
-        "status": "ready",
+        "status": "ready" if not missing else "configuration_required",
         "agent": "Medical Agentic RAG v1",
         "requires_api_services": settings.require_api_services,
         "openai_configured": bool(settings.openai_api_key),
         "qdrant_configured": bool(settings.qdrant_url),
+        "missing": missing,
         "stt_model": settings.stt_model,
         "translation_model": settings.translation_model,
         "vision_model": settings.vision_model,
         "chat_model": settings.chat_model,
         "embedding_provider": settings.embedding_provider,
         "openai_embedding_model": settings.openai_embedding_model,
+        "neural_reranking_enabled": settings.neural_reranking_enabled,
+        "reranker_provider": retrieval_service.reranker_service.diagnostics(),
+        "visual_search": visual_search_service.diagnostics(),
     }
 
 
@@ -124,12 +343,7 @@ async def api_health() -> dict[str, object]:
 @router.get("/health/ready")
 async def api_ready(response: Response) -> dict[str, object]:
     stats = retrieval_service.index_stats()
-    missing: list[str] = []
-    if settings.require_api_services:
-        if not settings.openai_api_key:
-            missing.append("OPENAI_API_KEY")
-        if not settings.qdrant_url:
-            missing.append("QDRANT_URL")
+    missing = _missing_api_service_config()
 
     ready = not missing and stats.get("document_count", 0) > 0
     if not ready:
@@ -149,13 +363,17 @@ async def list_documents() -> DocumentListResponse:
 @router.get("/documents/index")
 async def index_status() -> dict:
     stats = retrieval_service.index_stats()
-    services_ready = bool(settings.openai_api_key and settings.qdrant_url)
+    missing = _missing_api_service_config()
+    services_ready = not missing
     return {
         "status": "ready" if stats.get("qdrant_status") == "ready" and services_ready else "configuration_required",
         "requires_api_services": settings.require_api_services,
         "openai_configured": bool(settings.openai_api_key),
         "qdrant_configured": bool(settings.qdrant_url),
+        "missing": missing,
         "llm_tool_calling_enabled": settings.use_llm_tool_calling and bool(settings.openai_api_key),
+        "reranker": retrieval_service.reranker_service.diagnostics(),
+        "visual_search": visual_search_service.diagnostics(),
         "stats": stats,
     }
 
@@ -172,6 +390,7 @@ async def rebuild_index(
     authorization: str | None = Header(None),
 ) -> dict:
     _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
     return {"status": "rebuilt", "stats": retrieval_service.rebuild_index()}
 
 
@@ -245,6 +464,8 @@ async def transcribe_audio(
     file: UploadFile = File(...),
     target_language: str = Form("en"),
 ) -> TranscriptionResponse:
+    translation_missing = _missing_translation_config() if target_language.lower() in {"en", "en-us", "en-gb"} else []
+    _require_runtime_services("Speech transcription", sorted(set(_missing_stt_config() + translation_missing)))
     audio_bytes = await _read_upload(
         file,
         max_mb=settings.max_audio_upload_mb,
@@ -272,6 +493,7 @@ async def transcribe_audio(
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
+    _require_runtime_services("Chat", _missing_chat_config())
     safety_preview = assess_medical_safety(request.message)
     allow_cache = safety_preview.category.value == "normal" and not request.conversation_id
 
@@ -283,17 +505,26 @@ async def chat(request: ChatRequest) -> ChatResponse:
         )
         return cached.response
 
-    result = await agent.ainvoke(
-        {
-            "query": request.message,
-            "conversation_id": request.conversation_id,
-            "source_filter": request.source_filter,
-            "user_role": request.user_role,
-            "locale": request.locale,
-            "conversation_summary": conversation_store.get_summary(request.conversation_id),
-            "chat_history": conversation_store.get_last_turn(request.conversation_id),
-        }
-    )
+    try:
+        result = await agent.ainvoke(
+            {
+                "query": request.message,
+                "conversation_id": request.conversation_id,
+                "source_filter": request.source_filter,
+                "user_role": request.user_role,
+                "locale": request.locale,
+                "conversation_summary": conversation_store.get_summary(request.conversation_id),
+                "chat_history": conversation_store.get_last_turn(request.conversation_id),
+            }
+        )
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # upstream model/provider failure -> readable error
+        audit_service.write_event(
+            "chat_error",
+            {"query": request.message, "error_type": type(exc).__name__},
+        )
+        raise HTTPException(status_code=502, detail=_provider_error_detail(exc)) from exc
     response = ChatResponse(**result)
     conversation_store.save(
         request.conversation_id,
@@ -340,10 +571,25 @@ async def jrwest_compatible_ask(
 
 @router.post("/chat/multimodal", response_model=ChatResponse)
 async def multimodal_chat(request: MultimodalChatRequest) -> ChatResponse:
+    _require_runtime_services(
+        "Multimodal chat",
+        _missing_chat_config(
+            include_vision=bool(request.image_base64),
+            include_visual_search=bool(request.image_base64 and settings.visual_search_enabled),
+        ),
+    )
     try:
         response = await multimodal_service.answer(request)
     except ServiceConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:  # upstream model/provider failure -> readable error
+        audit_service.write_event(
+            "multimodal_chat_error",
+            {"message": request.message, "error_type": type(exc).__name__},
+        )
+        raise HTTPException(status_code=502, detail=_provider_error_detail(exc)) from exc
     audit_service.write_event(
         "multimodal_chat",
         {
@@ -384,6 +630,97 @@ async def multimodal_chat_upload(
     return await multimodal_chat(request)
 
 
+@router.get("/visual/index")
+async def visual_index_status(
+    admin_token: str | None = Query(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> dict:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    diagnostics = visual_search_service.diagnostics()
+    return {
+        "status": "ready" if diagnostics["available"] else "unavailable",
+        "diagnostics": diagnostics,
+        "assets": visual_search_service.list_assets(),
+    }
+
+
+@router.post("/visual/index", response_model=VisualIndexResponse)
+async def index_visual_asset(
+    file: UploadFile = File(...),
+    source: str | None = Form(None),
+    metadata_json: str | None = Form(None),
+    admin_token: str | None = Form(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> VisualIndexResponse:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    _require_runtime_services("Visual search", _missing_visual_search_config())
+    content = await _read_upload(
+        file,
+        max_mb=settings.max_image_upload_mb,
+        allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
+        required_mime_prefix="image/",
+    )
+    try:
+        result = visual_search_service.index_image(
+            content,
+            filename=file.filename or "visual-asset",
+            source=source,
+            mime_type=file.content_type,
+            metadata=_metadata_from_json(metadata_json),
+        )
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Visual indexing failed: {type(exc).__name__}") from exc
+
+    audit_service.write_event(
+        "visual_index",
+        {
+            "filename": file.filename,
+            "asset_id": result.get("asset_id"),
+            "source": result.get("source"),
+            "vector_count": result.get("vector_count"),
+        },
+    )
+    return VisualIndexResponse(**result)
+
+
+@router.post("/visual/search/upload", response_model=VisualSearchResponse)
+async def visual_search_upload(
+    file: UploadFile = File(...),
+    text: str | None = Form(None),
+    limit: int | None = Form(None),
+    admin_token: str | None = Form(None),
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    authorization: str | None = Header(None),
+) -> VisualSearchResponse:
+    _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    _require_runtime_services("Visual search", _missing_visual_search_config())
+    content = await _read_upload(
+        file,
+        max_mb=settings.max_image_upload_mb,
+        allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
+        required_mime_prefix="image/",
+    )
+    try:
+        results = visual_search_service.search(
+            image_bytes=content,
+            text=text,
+            limit=limit or settings.visual_top_k,
+        )
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Visual search failed: {type(exc).__name__}") from exc
+    return VisualSearchResponse(
+        status="ready" if visual_search_service.available() else "unavailable",
+        results=results,
+        diagnostics=visual_search_service.diagnostics(),
+    )
+
+
 @router.post("/documents/ingest", response_model=IngestResponse)
 async def ingest_document(
     file: UploadFile = File(...),
@@ -392,6 +729,7 @@ async def ingest_document(
     authorization: str | None = Header(None),
 ) -> IngestResponse:
     _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
     content = await _read_upload(
         file,
         max_mb=settings.max_document_upload_mb,
@@ -415,6 +753,7 @@ async def ingest_session_document(
     file: UploadFile = File(...),
     conversation_id: str = Form(...),
 ) -> IngestResponse:
+    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
     content = await _read_upload(
         file,
         max_mb=settings.max_document_upload_mb,
@@ -476,6 +815,7 @@ async def jrwest_compatible_upload(
     authorization: str | None = Header(None),
 ) -> IngestResponse:
     _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
+    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
     content = await _read_upload(
         file,
         max_mb=settings.max_document_upload_mb,

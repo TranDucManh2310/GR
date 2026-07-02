@@ -6,8 +6,13 @@ and multimodal agentic RAG project.
 Tracked files:
 
 - `datasets_manifest.json`: source catalog, access mode, and intended use.
+<<<<<<< HEAD
 - `vietnam_official_sources.md`: official Vietnam medical/public-health source
   catalog for production-style Vietnamese RAG.
+=======
+- `downloaded_datasets.md`: local mirror status and which catalog entries still
+  require manual or credentialed access.
+>>>>>>> 0f3d2b0 ( update agent loop)
 
 Ignored local files:
 
@@ -40,4 +45,6 @@ powershell -ExecutionPolicy Bypass -File .\scripts\ingest_curated_vietnam_offici
 ```
 
 Some datasets are intentionally not auto-downloaded because they are very large
-or require credentialed access.
+or require credentialed access. The manifest now mixes benchmark datasets with
+authoritative retrieval corpora such as PubMed, PMC, and DailyMed so the
+project can support both evaluation and source-grounded product retrieval.

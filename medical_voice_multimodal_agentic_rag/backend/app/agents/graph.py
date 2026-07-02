@@ -12,7 +12,6 @@ from app.agents.nodes import (
     compress_context_node,
     finalize_node,
     generate_answer_node,
-    llm_collect_answer_node,
     llm_fallback_response_node,
     llm_orchestrator_node,
     orchestrator_node,
@@ -42,11 +41,10 @@ def route_after_rewrite(state: MedicalAgentState) -> str:
 
 
 def route_after_orchestrator(state: MedicalAgentState) -> str:
-    max_iterations = 3
-    max_tool_calls = 8
-    if state.get("iteration_count", 0) >= max_iterations:
+    settings = get_settings()
+    if state.get("iteration_count", 0) >= settings.max_iterations:
         return "collect_answer"
-    if state.get("tool_call_count", 0) > max_tool_calls:
+    if state.get("tool_call_count", 0) > settings.max_tool_calls:
         return "collect_answer"
     if state.get("tool_calls"):
         return "tools"
@@ -106,7 +104,9 @@ def build_llm_tool_calling_subgraph(llm):
     agent_builder.add_node("capture_tool_outputs", capture_tool_outputs_node)
     agent_builder.add_node("compress_context", compress_context_node)
     agent_builder.add_node("fallback_response", partial(llm_fallback_response_node, llm=llm))
-    agent_builder.add_node("collect_answer", llm_collect_answer_node)
+    # Single synthesis: the loop only gathers evidence; the outer generate_answer_node
+    # writes the final answer. collect_answer_node intentionally does NOT set "answer".
+    agent_builder.add_node("collect_answer", collect_answer_node)
 
     agent_builder.set_entry_point("orchestrator")
     agent_builder.add_conditional_edges(
