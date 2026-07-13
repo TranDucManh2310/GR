@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>Báo cáo kỹ thuật toàn bộ hệ thống Medical RAG</title><style>
+@page { size: A4; margin: 18mm 16mm 18mm 18mm; }
+* { box-sizing: border-box; }
+html { font-family: Arial, "Segoe UI", sans-serif; color: #172033; font-size: 10.5pt; line-height: 1.52; }
+body { margin: 0; background: white; }
+.cover { height: 258mm; display: flex; flex-direction: column; justify-content: center; padding: 20mm 14mm; page-break-after: always; position: relative; overflow: hidden; }
+.cover::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 12mm; background: linear-gradient(90deg, #075985, #0891b2, #0f766e); }
+.cover::after { content: ""; position: absolute; width: 150mm; height: 150mm; right: -65mm; bottom: -55mm; border-radius: 50%; background: #e0f2fe; z-index: 0; }
+.cover > * { position: relative; z-index: 1; }
+.cover .kicker { color: #0e7490; text-transform: uppercase; letter-spacing: .14em; font-size: 10pt; font-weight: 700; margin-bottom: 10mm; }
+.cover h1 { color: #0c4a6e; font-size: 28pt; line-height: 1.14; border: 0; margin: 0 0 7mm; padding: 0; }
+.cover h2 { font-size: 18pt; color: #0f766e; margin: 0 0 14mm; border: 0; }
+.cover .meta { border-left: 4px solid #0891b2; padding-left: 6mm; color: #475569; font-size: 11pt; }
+.cover .notice { margin-top: 18mm; max-width: 150mm; padding: 5mm; border-radius: 4mm; background: #f0fdfa; border: 1px solid #99f6e4; color: #115e59; }
+.cover .brand { margin-top: auto; font-weight: 700; color: #0c4a6e; }
+.toc { page-break-after: always; }
+.toc h1 { margin-top: 0; }
+.toc ol { list-style: none; padding: 0; columns: 2; column-gap: 12mm; }
+.toc li { break-inside: avoid; margin: 0 0 2.4mm; font-size: 9.5pt; }
+.toc a { text-decoration: none; color: #334155; }
+main > h1:first-child, main > h2:first-of-type { display: none; }
+h1, h2, h3, h4 { color: #0c4a6e; line-height: 1.25; break-after: avoid-page; }
+h1 { font-size: 23pt; margin: 0 0 8mm; border-bottom: 2px solid #0e7490; padding-bottom: 3mm; }
+h2 { font-size: 17pt; margin: 10mm 0 4mm; border-bottom: 1px solid #bae6fd; padding-bottom: 2mm; }
+h3 { font-size: 13pt; margin: 7mm 0 2.5mm; color: #0f766e; }
+h4 { font-size: 11pt; margin: 5mm 0 2mm; }
+p { margin: 0 0 3.2mm; text-align: justify; orphans: 3; widows: 3; }
+ul, ol { margin: 2mm 0 4mm 6mm; padding-left: 5mm; }
+li { margin-bottom: 1.4mm; }
+blockquote { margin: 5mm 0; padding: 4mm 5mm; border-left: 4px solid #f59e0b; background: #fffbeb; color: #78350f; border-radius: 0 2mm 2mm 0; }
+code { font-family: Consolas, "Courier New", monospace; background: #f1f5f9; padding: .2mm 1mm; border-radius: 1mm; font-size: 9pt; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #0f172a; color: #e2e8f0; padding: 4mm; border-radius: 2.5mm; font-size: 8.6pt; line-height: 1.4; break-inside: avoid-page; }
+pre code { background: transparent; padding: 0; color: inherit; }
+table { width: 100%; border-collapse: collapse; margin: 4mm 0 6mm; font-size: 8.7pt; break-inside: auto; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th { background: #0e7490; color: white; text-align: left; font-weight: 700; padding: 2.4mm; border: 1px solid #0e7490; }
+td { vertical-align: top; padding: 2.2mm; border: 1px solid #cbd5e1; }
+tbody tr:nth-child(even) { background: #f8fafc; }
+a { color: #0369a1; text-decoration: underline; overflow-wrap: anywhere; }
+hr { border: 0; border-top: 1px solid #cbd5e1; margin: 8mm 0; }
+.page-break { page-break-before: always; }
+.footer { position: fixed; bottom: -12mm; left: 0; right: 0; text-align: center; color: #64748b; font-size: 8pt; }
+.footer::after { content: "Medical Voice Multimodal Agentic RAG — Báo cáo kỹ thuật"; }
+@media screen { body { max-width: 210mm; margin: 0 auto; box-shadow: 0 0 20px #cbd5e1; padding: 16mm; } .cover { height: 250mm; } }
+</style></head>
+<body>
+<section class="cover">
+  <div class="kicker">Báo cáo kiến trúc và triển khai</div>
+  <h1>Medical Voice Multimodal Agentic RAG</h1>
+  <h2>Toàn bộ kỹ thuật sử dụng trong dự án</h2>
+  <div class="meta"><strong>Phiên bản 1.0</strong><br>Chốt số liệu: 13/07/2026<br>Ngôn ngữ: Tiếng Việt</div>
+  <div class="notice">Tài liệu mô tả trung thực cả phần đã triển khai, phần đang ở local prototype, các provider chưa được kiểm thử live và các rủi ro dữ liệu còn mở.</div>
+  <div class="brand">Medical HUST · Technical System Report</div>
+</section>
+<section class="toc"><h1>Mục lục</h1><ol><li><a href="#1-t-m-t-t-i-u-h-nh">1. Tóm tắt điều hành</a></li>
+<li><a href="#2-ph-m-vi-v-nguy-n-t-c-thi-t-k">2. Phạm vi và nguyên tắc thiết kế</a></li>
+<li><a href="#3-ki-n-tr-c-t-ng-th">3. Kiến trúc tổng thể</a></li>
+<li><a href="#4-ki-n-tr-c-agentic-rag-b-ng-langgraph">4. Kiến trúc agentic RAG bằng LangGraph</a></li>
+<li><a href="#5-pipeline-d-li-u-th-t-v-qu-n-tr-corpus">5. Pipeline dữ liệu thật và quản trị corpus</a></li>
+<li><a href="#6-ingestion-parsing-ocr-v-kh-nh-danh">6. Ingestion, parsing, OCR và khử định danh</a></li>
+<li><a href="#7-chunking-y-khoa-parent-child">7. Chunking y khoa parent–child</a></li>
+<li><a href="#8-retrieval-nhi-u-t-ng">8. Retrieval nhiều tầng</a></li>
+<li><a href="#9-sinh-c-u-tr-l-i-v-ki-m-tra-groundedness">9. Sinh câu trả lời và kiểm tra groundedness</a></li>
+<li><a href="#10-safety-engineering">10. Safety engineering</a></li>
+<li><a href="#11-voice-pipeline-ti-ng-vi-t">11. Voice pipeline tiếng Việt</a></li>
+<li><a href="#12-multimodal-v-visual-retrieval">12. Multimodal và visual retrieval</a></li>
+<li><a href="#13-api-backend">13. API backend</a></li>
+<li><a href="#14-frontend">14. Frontend</a></li>
+<li><a href="#15-l-u-tr-cache-audit-v-v-ng-i-session">15. Lưu trữ, cache, audit và vòng đời session</a></li>
+<li><a href="#16-b-o-m-t-v-ri-ng-t">16. Bảo mật và riêng tư</a></li>
+<li><a href="#17-readiness-l-i-v-quan-s-t-v-n-h-nh">17. Readiness, lỗi và quan sát vận hành</a></li>
+<li><a href="#18-ki-m-th-v-b-o-m-ch-t-l-ng">18. Kiểm thử và bảo đảm chất lượng</a></li>
+<li><a href="#19-tri-n-khai">19. Triển khai</a></li>
+<li><a href="#20-nh-gi-k-thu-t-v-r-i-ro">20. Đánh giá kỹ thuật và rủi ro</a></li>
+<li><a href="#21-l-tr-nh-xu-t">21. Lộ trình đề xuất</a></li>
+<li><a href="#22-b-ch-s-nh-gi-xu-t">22. Bộ chỉ số đánh giá đề xuất</a></li>
+<li><a href="#23-ph-l-c-a-bi-n-c-u-h-nh-quan-tr-ng">23. Phụ lục A — Biến cấu hình quan trọng</a></li>
+<li><a href="#24-ph-l-c-b-mapping-k-thu-t-sang-m-ngu-n">24. Phụ lục B — Mapping kỹ thuật sang mã nguồn</a></li>
+<li><a href="#25-t-i-li-u-tham-kh-o-ch-nh">25. Tài liệu tham khảo chính</a></li>
+<li><a href="#26-k-t-lu-n">26. Kết luận</a></li></ol></section>
+<main><h1 id="b-o-c-o-k-thu-t-to-n-b-h-th-ng">BÁO CÁO KỸ THUẬT TOÀN BỘ HỆ THỐNG</h1>
+<h2 id="medical-voice-multimodal-agentic-rag-ti-ng-vi-t">Medical Voice Multimodal Agentic RAG tiếng Việt</h2>
+<p><strong>Phiên bản báo cáo:</strong> 1.0 <strong>Ngày chốt số liệu:</strong> 13/07/2026 <strong>Phạm vi:</strong> mã nguồn backend, frontend, dữ liệu, chỉ mục, pipeline AI, an toàn, kiểm thử và triển khai <strong>Mục đích:</strong> tài liệu kỹ thuật tổng thể phục vụ nghiên cứu, bàn giao, thẩm định và triển khai thử nghiệm</p>
+<blockquote>Hệ thống là trợ lý cung cấp thông tin y tế dựa trên bằng chứng. Hệ thống không phải bác sĩ tự động, không thay thế chẩn đoán, kê đơn, quyết định điều trị hoặc dịch vụ cấp cứu.</blockquote>
+<div class="page-break"></div>
+<h2 id="1-t-m-t-t-i-u-h-nh">1. Tóm tắt điều hành</h2>
+<p>Dự án xây dựng một trợ lý y tế tiếng Việt kết hợp bốn hướng kỹ thuật chính: nhận dạng giọng nói y khoa, truy xuất tăng cường bằng sinh (RAG), điều phối tác tử bằng LangGraph và xử lý đa phương thức văn bản–ảnh. Thiết kế hiện tại ưu tiên bằng chứng, nguồn tài liệu có xuất xứ, khả năng kiểm tra từng bước và cơ chế dừng an toàn trước khi sinh câu trả lời.</p>
+<p>Kiến trúc sản phẩm được cấu hình theo mô hình “best-of-breed”:</p>
+<table><thead><tr><th>Năng lực</th><th>Provider/model mặc định</th><th>Vai trò</th></tr></thead><tbody><tr><td>Suy luận và sinh câu trả lời</td><td>OpenAI <code>gpt-5.6</code>, reasoning <code>high</code></td><td>Viết lại truy vấn, gọi công cụ, tổng hợp và kiểm tra groundedness</td></tr><tr><td>Embedding văn bản</td><td>OpenAI <code>text-embedding-3-large</code></td><td>Vector dense đa ngôn ngữ, ưu tiên chất lượng tiếng Việt</td></tr><tr><td>Hybrid retrieval</td><td>Qdrant Cloud</td><td>Kết hợp dense semantic và sparse lexical</td></tr><tr><td>Neural reranking</td><td>Cohere <code>rerank-v4.0-pro</code></td><td>Xếp hạng lại candidate đa ngôn ngữ</td></tr><tr><td>Embedding ảnh</td><td>Voyage <code>voyage-multimodal-3.5</code></td><td>Truy xuất ảnh, ảnh tài liệu và vùng ảnh</td></tr><tr><td>Speech-to-text</td><td>OpenAI <code>gpt-4o-transcribe</code></td><td>Chuyển giọng nói y tế tiếng Việt thành văn bản</td></tr><tr><td>Vision observation</td><td>OpenAI <code>gpt-5.6</code></td><td>Mô tả khách quan nội dung ảnh trước khi RAG</td></tr><tr><td>OCR tiếng Việt</td><td>Azure Document Intelligence <code>prebuilt-read</code></td><td>Trích xuất văn bản từ PDF scan và ảnh</td></tr><tr><td>PII tiếng Việt</td><td>Azure AI Language PII, ngôn ngữ <code>vi</code></td><td>Nhận diện định danh trước embedding/rerank</td></tr><tr><td>Safety moderation</td><td>OpenAI <code>omni-moderation-latest</code></td><td>Bổ sung kiểm tra self-harm và nội dung nguy hiểm</td></tr></tbody></table>
+<p>Trạng thái xác minh tại thời điểm lập báo cáo:</p>
+<ul>
+<li>15/15 unit tests backend thành công.</li>
+<li>Toàn bộ mã Python backend và script import biên dịch thành công.</li>
+<li>Corpus có 519 bản ghi manifest; 371 tài liệu được đưa vào hàng kiểm duyệt.</li>
+<li>247 tài liệu được phê duyệt tự động cho phạm vi RAG nghiên cứu.</li>
+<li>229 tài liệu đã được import vào chỉ mục local; 18 PDF bị từ chối vì không có text nhúng và cần OCR.</li>
+<li>Chỉ mục local có 12.536 parent chunks và 37.391 child chunks.</li>
+<li>Qdrant Cloud chưa có dữ liệu vì dự án chưa được cung cấp API key/endpoint thật.</li>
+<li>Chưa có kiểm thử end-to-end với provider thật; vì vậy chưa thể tuyên bố production-ready.</li>
+</ul>
+<p>Điểm mạnh chính là kiến trúc phân lớp, cơ chế fail-closed ở chế độ sản phẩm, parent–child retrieval, rerank nhiều tầng, kiểm tra groundedness và quản trị tài liệu theo provenance. Rủi ro chính nằm ở chất lượng quản trị corpus: 371 tài liệu chưa có ngày xuất bản, 371 tài liệu chưa xác định trạng thái bị thay thế, và 247 phê duyệt hiện tại là tự động chứ chưa phải thẩm định lâm sàng bởi chuyên gia.</p>
+<h2 id="2-ph-m-vi-v-nguy-n-t-c-thi-t-k">2. Phạm vi và nguyên tắc thiết kế</h2>
+<h3 id="2-1-m-c-ti-u-nghi-p-v">2.1 Mục tiêu nghiệp vụ</h3>
+<p>Hệ thống hỗ trợ các tác vụ sau:</p>
+<ol>
+<li>Hỏi đáp thông tin y tế dựa trên tài liệu đã được index.</li>
+<li>Tra cứu hướng dẫn lâm sàng, quy trình, thuốc, chống chỉ định và cảnh giác dược.</li>
+<li>Chuyển giọng nói y tế tiếng Việt thành văn bản, chuẩn hóa thuật ngữ và dịch sang tiếng Anh khi cần.</li>
+<li>Giải thích ảnh tài liệu, nhãn thuốc, báo cáo xét nghiệm hoặc ảnh y tế ở mức quan sát hỗ trợ.</li>
+<li>Tiếp nhận tài liệu mới, trích xuất text, khử định danh, chunk và index.</li>
+<li>Hiển thị nguồn, đoạn bằng chứng, trạng thái an toàn, trace và kết quả kiểm tra groundedness.</li>
+</ol>
+<h3 id="2-2-nguy-n-t-c-k-thu-t">2.2 Nguyên tắc kỹ thuật</h3>
+<ul>
+<li><strong>Evidence-first:</strong> câu trả lời y khoa phải xuất phát từ context đã truy xuất.</li>
+<li><strong>Fail-closed:</strong> khi <code>REQUIRE_API_SERVICES=true</code>, thiếu hoặc lỗi provider quan trọng phải trả lỗi cấu hình thay vì âm thầm dùng kết quả giả/local yếu hơn.</li>
+<li><strong>Safety before retrieval:</strong> cấp cứu, PHI hoặc truy vấn quá mơ hồ được chặn trước agent loop.</li>
+<li><strong>Data minimization:</strong> PII/PHI phải được loại bỏ trước embedding, rerank, cache và audit log.</li>
+<li><strong>Provenance:</strong> mỗi tài liệu và chunk lưu nguồn, loại tài liệu, trang, section và metadata quản trị.</li>
+<li><strong>Separation of concerns:</strong> STT, translation, OCR, PII, retrieval, rerank, vision, grounding và UI được tách thành service độc lập.</li>
+<li><strong>Human-in-the-loop:</strong> phê duyệt tự động chỉ đủ cho nghiên cứu; triển khai lâm sàng cần hội đồng chuyên môn.</li>
+</ul>
+<h3 id="2-3-ngo-i-ph-m-vi">2.3 Ngoài phạm vi</h3>
+<ul>
+<li>Chẩn đoán xác định từ triệu chứng hoặc ảnh người bệnh.</li>
+<li>Tự động kê đơn, thay đổi thuốc hoặc liều dùng.</li>
+<li>Tự động quyết định nhập viện, chuyển tuyến hoặc thủ thuật.</li>
+<li>Lưu hồ sơ bệnh án định danh nếu chưa có thiết kế tuân thủ, hợp đồng dữ liệu và kiểm soát truy cập phù hợp.</li>
+<li>Dùng benchmark QA làm nguồn tri thức sản phẩm thay cho hướng dẫn chính thức.</li>
+</ul>
+<h3 id="2-4-ph-ng-ph-p-m-t-k-thu-t-trong-b-o-c-o">2.4 Phương pháp mô tả kỹ thuật trong báo cáo</h3>
+<p>Mỗi kỹ thuật trong dự án được phân tích theo bảy câu hỏi:</p>
+<ol>
+<li><strong>Bài toán:</strong> lỗi hoặc nhu cầu nào cần giải quyết?</li>
+<li><strong>Technique:</strong> mô hình/thuật toán/pattern nào được chọn?</li>
+<li><strong>Input–output:</strong> dữ liệu đi vào và sản phẩm trung gian đi ra là gì?</li>
+<li><strong>Implementation:</strong> class, hàm, state hoặc API nào thực hiện?</li>
+<li><strong>Tham số:</strong> kích thước, overlap, threshold, weight và limit nào đang dùng?</li>
+<li><strong>Cơ sở lựa chọn:</strong> dựa trên paper, tài liệu provider hay đặc điểm corpus nào?</li>
+<li><strong>Giới hạn:</strong> điều gì chưa được chứng minh và cần đánh giá tiếp?</li>
+</ol>
+<p>Do đó, “đã sử dụng kỹ thuật” trong báo cáo có ba mức rõ ràng:</p>
+<table><thead><tr><th>Mức</th><th>Ý nghĩa</th></tr></thead><tbody><tr><td>Implemented + tested</td><td>Có code và unit test trong repository</td></tr><tr><td>Implemented, pending live verification</td><td>Có code nhưng chưa gọi provider thật vì thiếu credential</td></tr><tr><td>Recommended/target</td><td>Khuyến nghị thiết kế, chưa được coi là đã hoàn tất</td></tr></tbody></table>
+<h3 id="2-5-b-ng-quy-t-nh-k-thu-t-ch-n-g-v-d-a-v-o-u">2.5 Bảng quyết định kỹ thuật: chọn gì và dựa vào đâu</h3>
+<table><thead><tr><th>Bài toán</th><th>Technique được chọn</th><th>Vì sao phù hợp</th><th>Cơ sở</th></tr></thead><tbody><tr><td>LLM dễ trả lời bằng kiến thức tham số, khó truy nguồn</td><td>Retrieval-Augmented Generation</td><td>Tách knowledge ra khỏi model, cập nhật corpus độc lập, trả citation</td><td>Lewis et al., RAG, NeurIPS 2020</td></tr><tr><td>Một truy vấn cần nhiều hành động/tìm kiếm</td><td>ReAct-style tool use + LangGraph state machine</td><td>Xen kẽ reasoning và action, quan sát tool output rồi điều chỉnh</td><td>Yao et al., ReAct 2022; LangGraph</td></tr><tr><td>Tài liệu dài nhưng hit cần chính xác</td><td>Parent–child chunking</td><td>Child cho retrieval precision, parent cho answer context</td><td>Pattern parent-document retrieval; thiết kế theo cấu trúc corpus</td></tr><tr><td>Tiếng Việt có diễn đạt đồng nghĩa nhưng tên thuốc cần exact match</td><td>Hybrid dense + sparse</td><td>Dense bắt ngữ nghĩa; BM25 sparse giữ term hiếm/chính xác</td><td>Qdrant hybrid; Robertson &amp; Zaragoza BM25</td></tr><tr><td>First-stage retrieval có recall nhưng thứ tự chưa tốt</td><td>Neural reranking</td><td>Chấm relevance trực tiếp trên query–document, sâu hơn vector similarity</td><td>Cohere Rerank documentation</td></tr><tr><td>Top results trùng nguồn/nội dung</td><td>MMR</td><td>Cân bằng relevance với novelty, giảm redundancy</td><td>Carbonell &amp; Goldstein, MMR</td></tr><tr><td>Câu trả lời có thể thêm claim ngoài context</td><td>Claim-level grounding verifier</td><td>Tách answer generation và evidence verification</td><td>Evidence-first design của dự án; structured LLM verification</td></tr><tr><td>Ảnh có vùng nhỏ chứa thông tin</td><td>Tiled late interaction/MaxSim</td><td>Full image giữ global context, tiles bắt local detail</td><td>Voyage multimodal embedding + late-interaction engineering</td></tr><tr><td>PDF scan tiếng Việt không có text layer</td><td>OCR async <code>prebuilt-read</code></td><td>Mô hình Read hỗ trợ text đa ngôn ngữ, poll operation cho file dài</td><td>Azure Document Intelligence documentation</td></tr><tr><td>Định danh có thể rời khỏi hệ thống qua embedding/rerank</td><td>PII API + deterministic regex defense-in-depth</td><td>Model nhận diện entity linh hoạt; regex bắt identifier có format</td><td>Azure Language PII + privacy-by-design</td></tr><tr><td>Truy vấn cấp cứu/PHI không nên đi vào RAG</td><td>Safety-first routing + fail-closed</td><td>Dừng sớm giảm nguy cơ model sinh lời khuyên không phù hợp</td><td>Medical safety requirements + deterministic policy</td></tr></tbody></table>
+<h3 id="2-6-c-c-tham-s-c-ch-n-nh-th-n-o">2.6 Các tham số được chọn như thế nào</h3>
+<p>Các giá trị như parent 640 từ, child 200 từ, overlap 15–20%, candidate multiplier 6, reranker weight 0,72 và MMR lambda 0,72 là <strong>engineering defaults</strong> của phiên bản hiện tại, không phải chuẩn lâm sàng và chưa phải optimum đã được chứng minh.</p>
+<p>Cơ sở ban đầu:</p>
+<ul>
+<li>Quan sát corpus gồm hướng dẫn dài, bullet, bảng và khối liều dùng.</li>
+<li>Parent cần đủ dài để chứa một ý lâm sàng tự hoàn chỉnh.</li>
+<li>Child cần đủ ngắn để query khớp chính xác.</li>
+<li>Parent overlap 15% giữ chuyển tiếp section mà không nhân bản quá nhiều.</li>
+<li>Child overlap 20% bảo vệ câu/khuyến cáo ở biên vì child ngắn hơn.</li>
+<li>Candidate multiplier 6 tạo pool đủ rộng cho reranker nhưng giới hạn chi phí.</li>
+<li>Reranker weight 0,72 ưu tiên model relevance nhưng giữ tín hiệu first-stage.</li>
+<li>MMR lambda 0,72 ưu tiên đúng chủ đề hơn đa dạng trong miền y tế.</li>
+</ul>
+<p>Các giá trị này phải được tune bằng grid search hoặc Bayesian optimization trên validation set có relevance judgment. Ví dụ, thử parent <code>{320, 480, 640, 800}</code>, child <code>{100, 150, 200, 250}</code>, overlap <code>{10%, 15%, 20%}</code>, sau đó chọn theo Recall@k, nDCG, citation correctness, unsupported-claim rate, latency và cost. Không được chọn chỉ dựa trên cảm giác hoặc một vài câu hỏi demo.</p>
+<h2 id="3-ki-n-tr-c-t-ng-th">3. Kiến trúc tổng thể</h2>
+<h3 id="3-1-s-lu-ng-ch-nh">3.1 Sơ đồ luồng chính</h3>
+<pre><code>Người dùng: text / audio / image / document
+                   |
+                   v
+        FastAPI gateway + validation
+                   |
+        +----------+-----------+
+        |          |           |
+       STT      Ingestion   Multimodal
+        |          |           |
+  normalize    local parse    vision observation
+  translate    OCR fallback   Voyage visual search
+        |          |           |
+        +----------+-----------+
+                   |
+          Safety triage hai tầng
+       local deterministic + moderation API
+                   |
+            LangGraph agent loop
+       rewrite -&gt; tool calls -&gt; compression
+                   |
+     Qdrant hybrid -&gt; Cohere rerank -&gt; MMR
+                   |
+          parent context + citations
+                   |
+        OpenAI grounded synthesis
+                   |
+        claim/evidence verification
+                   |
+   answer + safety + citations + trace</code></pre>
+<h3 id="3-2-c-c-t-ng-h-th-ng">3.2 Các tầng hệ thống</h3>
+<table><thead><tr><th>Tầng</th><th>Công nghệ</th><th>Trách nhiệm</th></tr></thead><tbody><tr><td>Presentation</td><td>React 19, TypeScript, Vite, Tailwind, Radix UI</td><td>Giao diện chat, speech, documents, evidence</td></tr><tr><td>API</td><td>FastAPI, Pydantic</td><td>Validation, auth admin, upload, response schema</td></tr><tr><td>Agent orchestration</td><td>LangGraph, LangChain tools</td><td>State machine, vòng lặp công cụ và giới hạn iteration</td></tr><tr><td>AI providers</td><td>OpenAI, Cohere, Voyage, Azure</td><td>Reasoning, STT, rerank, ảnh, OCR, PII</td></tr><tr><td>Retrieval</td><td>Qdrant, OpenAI embeddings, FastEmbed sparse</td><td>Hybrid retrieval và vector storage</td></tr><tr><td>Local durable store</td><td>JSON/JSONL và filesystem</td><td>Parent chunks, cache, audit, visual metadata</td></tr><tr><td>Data pipeline</td><td>PowerShell + Python</td><td>Crawl, curate, approve, audit và import</td></tr><tr><td>Deployment</td><td>Docker, Railway, Vercel, Nginx</td><td>Đóng gói và vận hành dịch vụ</td></tr></tbody></table>
+<h3 id="3-3-c-u-tr-c-th-m-c">3.3 Cấu trúc thư mục</h3>
+<pre><code>backend/app/
+  agents/       LangGraph state, nodes, tools, guardrails
+  api/          FastAPI routes và readiness checks
+  services/     provider clients, retrieval, OCR, PII, cache, audit
+  config.py     toàn bộ biến môi trường và profile mặc định
+backend/tests/  unit tests
+frontend/src/   React application
+data/           manifest nguồn, raw data, curated corpus
+scripts/        crawl, curate, approve, audit, import
+storage/        local lexical index, cache, audit, visual index
+docs/           tài liệu kiến trúc, safety, deployment</code></pre>
+<h2 id="4-ki-n-tr-c-agentic-rag-b-ng-langgraph">4. Kiến trúc agentic RAG bằng LangGraph</h2>
+<h3 id="4-1-state-machine-ngo-i">4.1 State machine ngoài</h3>
+<p>Agent sử dụng <code>MedicalAgentState</code> dạng <code>TypedDict</code>. State chứa query, hội thoại, safety category, clinical intent, tool calls, tool results, retrieved context, citations, grounding, trace, counters và final answer.</p>
+<pre><code>safety_triage
+  |-- blocked --&gt; safety_response ------------------+
+  |                                                 |
+  +--&gt; summarize_history --&gt; rewrite_query          |
+                           |                         |
+                           |-- unclear --&gt; clarification
+                           |                         |
+                           +--&gt; agent_subgraph       |
+                                  |                  |
+                           aggregate_answers         |
+                                  |                  |
+                           generate_answer           |
+                                  |                  |
+                           verify_grounding          |
+                                  |                  |
+                                  +------&gt; finalize -+</code></pre>
+<h3 id="4-2-agent-subgraph">4.2 Agent subgraph</h3>
+<p>Khi LLM tool calling khả dụng, model được bind với danh sách công cụ LangChain. Vòng lặp chỉ thu thập bằng chứng; câu trả lời cuối được sinh đúng một lần ở outer graph để giảm mâu thuẫn và tránh nhiều agent cùng viết kết luận.</p>
+<pre><code>orchestrator --tool_calls--&gt; ToolNode
+      ^                        |
+      |                 capture_tool_outputs
+      |                        |
+      +---- compress_context &lt;-+
+      |
+      +-- no tool / limit --&gt; collect_answer --&gt; END
+      +-- provider/limit ----&gt; fallback_response</code></pre>
+<p>Giới hạn mặc định:</p>
+<ul>
+<li><code>MAX_TOOL_CALLS=8</code>.</li>
+<li><code>MAX_ITERATIONS=10</code>.</li>
+<li>Vượt giới hạn thì dừng vòng lặp, không tiếp tục gọi API vô hạn.</li>
+</ul>
+<h3 id="4-3-b-c-ng-c-y-t">4.3 Bộ công cụ y tế</h3>
+<table><thead><tr><th>Tool</th><th>Chức năng</th></tr></thead><tbody><tr><td><code>search_guidelines</code></td><td>Tìm hướng dẫn và context liên quan</td></tr><tr><td><code>search_child_chunks</code></td><td>Tìm child chunk chính xác theo query</td></tr><tr><td><code>retrieve_section</code></td><td>Lấy section chi tiết bằng ID</td></tr><tr><td><code>retrieve_parent_chunks</code></td><td>Nâng child hit lên parent context</td></tr><tr><td><code>check_drug_info</code></td><td>Ưu tiên bằng chứng thuốc, liều, cảnh báo</td></tr><tr><td><code>summarize_patient_context</code></td><td>Tóm tắt note/transcript trước khi dùng</td></tr><tr><td><code>grounded_answer_verifier</code></td><td>Kiểm tra answer so với context</td></tr></tbody></table>
+<h3 id="4-4-vi-t-l-i-truy-v-n-v-memory">4.4 Viết lại truy vấn và memory</h3>
+<p>Query rewrite biến câu hỏi phụ thuộc hội thoại thành câu độc lập, giữ nguyên thuật ngữ y khoa. Nếu model kết luận câu hỏi chưa đủ rõ, graph không retrieval mà trả câu hỏi làm rõ.</p>
+<p>Conversation memory dùng rolling cumulative summary cộng với turn gần nhất. Kỹ thuật này giữ được lịch sử dài với kích thước context hữu hạn. Tuy nhiên store hiện là dictionary trong tiến trình; restart backend sẽ mất memory. Production cần Redis hoặc database có TTL và chính sách dữ liệu.</p>
+<h3 id="4-5-agent-c-build-c-th-nh-th-n-o">4.5 Agent được build cụ thể như thế nào</h3>
+<p>Hàm <code>build_medical_agent()</code> dựng outer graph bằng <code>StateGraph(MedicalAgentState)</code>. Trình tự build thực tế:</p>
+<pre><code>graph = StateGraph(MedicalAgentState)
+agent_subgraph = build_agentic_rag_subgraph()
+
+graph.add_node(&quot;safety_triage&quot;, safety_triage_node)
+graph.add_node(&quot;safety_response&quot;, safety_response_node)
+graph.add_node(&quot;summarize_history&quot;, summarize_history_node)
+graph.add_node(&quot;rewrite_query&quot;, rewrite_query_node)
+graph.add_node(&quot;request_clarification_node&quot;, request_clarification_node)
+graph.add_node(&quot;agent&quot;, agent_subgraph)
+graph.add_node(&quot;aggregate_answers&quot;, aggregate_answers_node)
+graph.add_node(&quot;generate_answer&quot;, generate_answer_node)
+graph.add_node(&quot;verify_grounding&quot;, verify_grounding_node)
+graph.add_node(&quot;finalize&quot;, finalize_node)</code></pre>
+<p>Sau khi thêm node, code đặt <code>safety_triage</code> làm entry point rồi nối conditional edges. <code>route_after_safety</code> đọc <code>SafetyFinding.allow_retrieval</code>; false đi thẳng tới safety response. <code>route_after_rewrite</code> kiểm tra <code>rewritten_query</code>; chuỗi rỗng đi tới clarification, còn query hợp lệ đi vào agent subgraph. Các node cuối được nối tuần tự để answer luôn qua grounding trước finalize.</p>
+<p><code>MedicalAgentState</code> là hợp đồng dữ liệu giữa mọi node. Trường <code>messages</code> dùng reducer <code>add_messages</code>, nhờ đó LangGraph append <code>HumanMessage</code>, <code>AIMessage</code>, <code>ToolMessage</code> đúng thứ tự thay vì node sau ghi đè node trước. Các trường list/dict khác được node chủ động copy và merge để tránh mất trace.</p>
+<h3 id="4-6-hai-ch-orchestrator">4.6 Hai chế độ orchestrator</h3>
+<p><strong>Chế độ LLM tool calling</strong> là đường production. <code>MedicalToolFactory().create_tools()</code> tạo danh sách tool; <code>llm.bind_tools(tools)</code> đăng schema tool cho OpenAI; <code>ToolNode(tools)</code> thực thi tool call. System prompt yêu cầu ưu tiên tối thiểu hai nguồn độc lập nếu có và tìm lại bằng truy vấn khác khi evidence mỏng hoặc lệch chủ đề.</p>
+<pre><code>ChatOpenAI
+   + bind_tools([search_child_chunks, retrieve_parent_chunks, ...])
+   |
+   v
+AIMessage(tool_calls=[...])
+   |
+   v
+ToolNode -&gt; ToolMessage
+   |
+   v
+capture_tool_outputs -&gt; lấy Parent ID -&gt; durable parent context</code></pre>
+<p><strong>Chế độ deterministic fallback</strong> chỉ dùng khi LLM tool calling không khả dụng trong development. Orchestrator luôn gọi tóm tắt context và search child chunks, thêm <code>check_drug_info</code> nếu safety category là medication. Nó vẫn bị giới hạn tool/iteration như đường LLM.</p>
+<h3 id="4-7-routing-ch-ng-l-p-v-i-u-ki-n-d-ng">4.7 Routing, chống lặp và điều kiện dừng</h3>
+<ul>
+<li><code>iteration_count</code> tăng sau mỗi lượt orchestrator.</li>
+<li><code>tool_call_count</code> tăng theo số tool call model sinh.</li>
+<li><code>retrieval_keys</code> lưu search key và parent key đã dùng để không retrieval lặp vô hạn.</li>
+<li>Nếu iteration đạt 10 hoặc tool calls vượt 8, graph dừng thu thập và chuyển sang fallback/collect.</li>
+<li>Nếu AIMessage không có tool call, graph hiểu model đã thu thập đủ bằng chứng và kết thúc subgraph.</li>
+<li>Tool output được parse để lấy <code>Parent ID</code>; mỗi parent chỉ được nâng lên context một lần.</li>
+</ul>
+<h3 id="4-8-n-n-context-tr-c-khi-sinh-answer">4.8 Nén context trước khi sinh answer</h3>
+<p><code>compress_context_node</code> sắp context theo score giảm dần, deduplicate bằng parent ID, giữ tối đa hai context mỗi source, tối đa sáu context tổng và cắt content mỗi context ở 1.800 ký tự. <code>context_summary</code> chỉ dùng bốn context đầu để đưa ngược vào orchestrator. Như vậy model có thể quyết định tìm thêm mà không phải đọc lại toàn bộ raw tool output.</p>
+<p>Subgraph không viết câu trả lời cuối. <code>collect_answer_node</code> chỉ gom context và citation; outer <code>generate_answer_node</code> mới gọi LLM tổng hợp đúng một lần. Đây là kỹ thuật single-synthesis nhằm tránh một answer tạm trong agent loop bị nhầm thành kết luận lâm sàng cuối.</p>
+<h2 id="5-pipeline-d-li-u-th-t-v-qu-n-tr-corpus">5. Pipeline dữ liệu thật và quản trị corpus</h2>
+<h3 id="5-1-nguy-n-t-c-ngu-n">5.1 Nguyên tắc nguồn</h3>
+<p>Corpus không được tạo giả. Pipeline ưu tiên nguồn chính thức và tài liệu chuyên môn:</p>
+<ul>
+<li>Cục Quản lý Dược (DAV).</li>
+<li>Cục Quản lý Khám, chữa bệnh (KCB).</li>
+<li>Trung tâm DI &amp; ADR Quốc gia.</li>
+<li>Chương trình Tiêm chủng mở rộng.</li>
+<li>WHO Guidelines.</li>
+<li>NICE Guidance.</li>
+</ul>
+<p>Các bộ PubMedQA, MedQA, MedMCQA, VietMed/MultiMed được định vị chủ yếu cho đánh giá hoặc nghiên cứu, không mặc nhiên trở thành nguồn trả lời sản phẩm.</p>
+<h3 id="5-2-chu-i-x-l-d-li-u">5.2 Chuỗi xử lý dữ liệu</h3>
+<pre><code>trusted_medical_sources.json
+       |
+       v
+download scripts: whitelist + provenance
+       |
+       v
+raw files + download manifest
+       |
+       v
+curate: normalize, deduplicate, reject noise
+       |
+       v
+curation_manifest.csv
+       |
+       v
+approve: source/content screening
+       |
+       v
+coverage &amp; bias audit
+       |
+       v
+import only status=included AND review_status=approved
+       |
+       v
+local parent/child index + optional Qdrant synchronization</code></pre>
+<h3 id="5-3-k-t-qu-corpus-hi-n-t-i">5.3 Kết quả corpus hiện tại</h3>
+<table><thead><tr><th>Chỉ số</th><th>Giá trị</th></tr></thead><tbody><tr><td>Tổng bản ghi manifest</td><td>519</td></tr><tr><td><code>status=included</code></td><td>371</td></tr><tr><td><code>status=excluded</code></td><td>148</td></tr><tr><td>Được approve cho RAG nghiên cứu</td><td>247</td></tr><tr><td><code>rejected_non_medical</code> trong nhóm included</td><td>124</td></tr><tr><td>Đã index thành công</td><td>229</td></tr><tr><td>Không có extractable text, cần OCR</td><td>18</td></tr><tr><td>Nguồn Việt Nam riêng biệt</td><td>4</td></tr><tr><td>Nguồn quốc tế chính</td><td>2</td></tr></tbody></table>
+<p>Phân bố 371 tài liệu included:</p>
+<table><thead><tr><th>Danh mục</th><th>Số tài liệu</th><th>Tỷ lệ</th></tr></thead><tbody><tr><td>Medication</td><td>191</td><td>51,5%</td></tr><tr><td>Clinical procedure</td><td>90</td><td>24,3%</td></tr><tr><td>Clinical guideline</td><td>80</td><td>21,6%</td></tr><tr><td>Prevention/public health</td><td>10</td><td>2,7%</td></tr></tbody></table>
+<p>Phân bố theo nguồn:</p>
+<table><thead><tr><th>Nguồn</th><th>Số tài liệu</th></tr></thead><tbody><tr><td>Cục Quản lý Dược</td><td>134</td></tr><tr><td>Cục Quản lý Khám, chữa bệnh</td><td>93</td></tr><tr><td>Trung tâm DI &amp; ADR Quốc gia</td><td>53</td></tr><tr><td>WHO Guidelines</td><td>42</td></tr><tr><td>NICE Guidance</td><td>39</td></tr><tr><td>Tiêm chủng mở rộng</td><td>10</td></tr></tbody></table>
+<p>Trong 247 tài liệu approved có 138 tài liệu thuốc, 64 quy trình lâm sàng, 36 hướng dẫn lâm sàng và 9 tài liệu dự phòng/y tế công cộng.</p>
+<h3 id="5-4-k-thu-t-ki-m-so-t-bias-v-ch-t-l-ng">5.4 Kỹ thuật kiểm soát bias và chất lượng</h3>
+<p>Script audit kiểm tra:</p>
+<ul>
+<li>Tỷ trọng danh mục lớn nhất không vượt ngưỡng cấu hình.</li>
+<li>Số nguồn Việt Nam tối thiểu.</li>
+<li>Số hướng dẫn/quy trình lâm sàng tối thiểu.</li>
+<li>Số tài liệu thuốc tối thiểu.</li>
+<li>Ngày xuất bản bị thiếu.</li>
+<li>Trạng thái superseded chưa biết.</li>
+<li>Tài liệu chưa được duyệt.</li>
+<li>Phê duyệt chỉ bằng tự động.</li>
+</ul>
+<p>Kết luận audit hiện tại:</p>
+<ul>
+<li>371/371 tài liệu thiếu ngày xuất bản.</li>
+<li>371/371 tài liệu có <code>superseded_status=unknown</code>.</li>
+<li>124 tài liệu chưa được approve.</li>
+<li>247 phê duyệt dùng <code>automated_conservative_source_and_content_screening</code>, không phải xác nhận của bác sĩ/dược sĩ.</li>
+<li>Medication chiếm 51,5%; chưa vượt ngưỡng 55% nhưng vẫn là thiên lệch đáng theo dõi.</li>
+<li>Prevention/public health chỉ 2,7%, là vùng thiếu rõ ràng.</li>
+</ul>
+<h3 id="5-5-c-ch-ph-duy-t">5.5 Cơ chế phê duyệt</h3>
+<p>Tài liệu chỉ được import khi đồng thời:</p>
+<pre><code>status == included
+AND review_status == approved</code></pre>
+<p>Approve tự động dựa trên whitelist nguồn và dấu hiệu nội dung chuyên môn. Tài liệu hành chính, navigation, thông báo không chuyên môn hoặc không đủ bằng chứng bị loại. Quy tắc này giảm noise nhưng không thay thế thẩm định nội dung, phiên bản và hiệu lực văn bản.</p>
+<h2 id="6-ingestion-parsing-ocr-v-kh-nh-danh">6. Ingestion, parsing, OCR và khử định danh</h2>
+<h3 id="6-1-nh-d-ng-h-tr">6.1 Định dạng hỗ trợ</h3>
+<p>API chấp nhận PDF, Markdown, text, JSON, XML, HTML, DOCX, XLSX, PPTX và ảnh PNG/JPEG/WebP/TIFF. Audio và image chat có whitelist riêng. Kích thước tối đa mặc định:</p>
+<ul>
+<li>Tài liệu: 25 MB.</li>
+<li>Audio: 50 MB.</li>
+<li>Ảnh: 10 MB.</li>
+</ul>
+<h3 id="6-2-local-first-document-parsing">6.2 Local-first document parsing</h3>
+<p>Pipeline đọc local trước để tiết kiệm chi phí và giảm truyền dữ liệu ra ngoài:</p>
+<ul>
+<li>PDF: <code>pypdf</code>, giữ marker <code>[PAGE n]</code>.</li>
+<li>DOCX: paragraph và bảng.</li>
+<li>XLSX: sheet, row và cell có dữ liệu.</li>
+<li>PPTX: marker slide và text shape.</li>
+<li>HTML/XML: loại script, style, nav, header, footer, tag và decode entity.</li>
+<li>Text/JSON/Markdown: thử UTF-8, UTF-8-SIG, sau đó Latin-1.</li>
+<li>Không giải mã binary PDF lỗi thành Latin-1 để tránh index rác.</li>
+</ul>
+<h3 id="6-3-ocr-fallback-ti-ng-vi-t">6.3 OCR fallback tiếng Việt</h3>
+<p>Nếu local parser không thu được text, <code>DocumentAIService</code> gọi Azure Document Intelligence:</p>
+<ol>
+<li>Gửi bytes tới model <code>prebuilt-read</code>, API <code>2024-11-30</code>.</li>
+<li>Nhận <code>Operation-Location</code>.</li>
+<li>Poll async đến <code>succeeded</code>, <code>failed</code> hoặc timeout.</li>
+<li>Ưu tiên <code>analyzeResult.content</code>, fallback xuống paragraphs/pages/lines.</li>
+<li>Không chấp nhận polling URL ngoài Azure endpoint đã cấu hình.</li>
+</ol>
+<p>AWS Textract vẫn còn như provider legacy, nhưng không phải mặc định vì không phù hợp bằng Azure Read cho tài liệu tiếng Việt.</p>
+<h3 id="6-4-pii-phi-gateway">6.4 PII/PHI gateway</h3>
+<p>Trước embedding và rerank, text được đưa qua hai tầng:</p>
+<ol>
+<li>Azure AI Language <code>PiiEntityRecognition</code>, language <code>vi</code>, API <code>2025-11-01</code>.</li>
+<li>Regex deterministic cho email, số điện thoại, mã bệnh nhân, số hồ sơ, CCCD/CMND/căn cước, BHYT và ngày sinh.</li>
+</ol>
+<p>Document dài được chia khoảng 4.500 ký tự và gửi theo batch tối đa 5 phần. Chỉ entity có confidence từ 0,75 trở lên được thay bằng placeholder dạng <code>[REDACTED_CATEGORY]</code>. Regex chạy lại sau API để bắt phần còn sót.</p>
+<p>Điểm cần lưu ý: PII tiếng Việt không đồng nghĩa với chứng nhận khử PHI y tế hoàn chỉnh. Production phải đánh giá recall trên dữ liệu Việt Nam, đặc biệt tên bệnh nhân, địa chỉ, mã hồ sơ, người thân và identifier nội bộ bệnh viện.</p>
+<h3 id="6-5-nh-danh-t-i-li-u-v-t-nh-l-p-l-i">6.5 Định danh tài liệu và tính lặp lại</h3>
+<p>Document ID được tạo từ SHA-256 của bytes cộng tên file, lấy 16 ký tự đầu. Cách này hỗ trợ idempotency tương đối: cùng file và cùng tên tạo cùng ID; thay nội dung hoặc tên tạo ID khác.</p>
+<h2 id="7-chunking-y-khoa-parent-child">7. Chunking y khoa parent–child</h2>
+<h3 id="7-1-l-do-d-ng-hai-c-p">7.1 Lý do dùng hai cấp</h3>
+<ul>
+<li>Child chunk ngắn tăng độ chính xác retrieval.</li>
+<li>Parent chunk dài giữ đủ ngữ cảnh để trả lời và trích dẫn.</li>
+<li>Kết quả tìm child được nâng lên parent trước khi sinh answer.</li>
+</ul>
+<h3 id="7-2-profile-k-ch-th-c">7.2 Profile kích thước</h3>
+<table><thead><tr><th>Loại nội dung</th><th>Parent target</th><th>Child target</th><th>Mục tiêu</th></tr></thead><tbody><tr><td>Guideline/article/patient education</td><td>640 từ, overlap 96</td><td>200 từ, overlap 40</td><td>Context đủ dài cho khuyến cáo hoàn chỉnh</td></tr><tr><td>Clinical note/history/assessment/plan</td><td>400 từ, overlap 60</td><td>150 từ, overlap 30</td><td>Hạn chế trộn nhiều sự kiện bệnh án</td></tr><tr><td>Drug safety/local policy</td><td>320 từ, overlap 48</td><td>120 từ, overlap 24</td><td>Giữ cảnh báo, liều và chống chỉ định gần nhau</td></tr><tr><td>Loại chưa xác định</td><td>500 từ, overlap 75</td><td>170 từ, overlap 34</td><td>Profile fallback</td></tr></tbody></table>
+<p>Chunker ưu tiên boundary theo heading, paragraph, sentence, bullet, dosage line và table row trước khi dùng cửa sổ từ cố định. Các section ngắn liền nhau được merge có kiểm soát để parent không chỉ chứa một bullet đơn lẻ.</p>
+<p>Các con số trên là giá trị thực tế trong <code>_chunk_profile()</code> của mã hiện tại. Một số tài liệu thiết kế cũ trong repository còn ghi target nhỏ hơn; báo cáo này lấy code đang chạy làm nguồn sự thật.</p>
+<h3 id="7-3-thu-t-to-n-chunking-t-ng-b-c">7.3 Thuật toán chunking từng bước</h3>
+<pre><code>raw extracted text
+   |
+   v
+normalize CRLF, spaces, blank lines
+   |
+   v
+detect [PAGE n] markers
+   |
+   v
+detect heading / inline heading
+   |
+   v
+map heading -&gt; medical section_type
+   |
+   v
+merge adjacent short sections &lt;= 80% parent target
+   |
+   v
+split section into semantic units
+   |
+   v
+pack units into overlapping parent windows
+   |
+   v
+pack each parent into overlapping child windows
+   |
+   v
+tag + stable IDs + index</code></pre>
+<p>Heading được nhận diện khi dòng kết thúc bằng dấu hai chấm, bắt đầu bằng số/La Mã, viết hoa, hoặc khớp alias y khoa. Alias song ngữ ánh xạ các heading như “chống chỉ định/contraindications”, “liều dùng/dosage”, “tác dụng phụ/adverse reactions”, “xét nghiệm/labs”, “điều trị/treatment” thành <code>section_type</code> chuẩn.</p>
+<p><code>_split_semantic_units()</code> giữ bullet, table row, dòng có tab/pipe và dòng liều dùng như một unit nguyên vẹn. Prose được tách ở dấu <code>. ! ? ; :</code>. Nếu một unit dài hơn cửa sổ, lúc đó mới fallback sang word window.</p>
+<h3 id="7-4-c-ch-overlap-v-x-l-o-n-u-i">7.4 Cách overlap và xử lý đoạn đuôi</h3>
+<p>Khi cửa sổ đầy, chunker không lấy đúng N từ cuối một cách mù quáng. <code>_tail_units_for_overlap()</code> lấy các semantic unit hoàn chỉnh từ cuối chunk trước cho đến gần đạt overlap target. Điều này giảm khả năng cắt đôi dòng liều hoặc bullet cảnh báo.</p>
+<p>Với unit quá dài, bước trượt là:</p>
+<pre><code>step = max(max_words - overlap_words, 1)</code></pre>
+<p>Nếu final window nhỏ hơn <code>max(8, max_words/3)</code>, nó được merge vào window trước để tránh child/parent cuối chỉ có một mẩu câu ít giá trị.</p>
+<h3 id="7-5-metadata-chunk">7.5 Metadata chunk</h3>
+<p>Mỗi chunk mang:</p>
+<ul>
+<li><code>document_id</code>, <code>parent_id</code>, <code>child_id</code>.</li>
+<li><code>source</code>, <code>source_type</code>, <code>section</code>, <code>page</code>.</li>
+<li><code>section_type</code> như dosage, warnings, contraindications, treatment.</li>
+<li><code>clinical_tags</code> như medication, symptom, adverse event.</li>
+<li><code>has_table</code>, <code>has_dosage</code>.</li>
+<li><code>chunk_role</code> như clinical_context hoặc drug_safety.</li>
+<li>snippet phục vụ UI và citation.</li>
+</ul>
+<h3 id="7-6-stable-id-v-kh-n-ng-rebuild">7.6 Stable ID và khả năng rebuild</h3>
+<p>Parent ID là 20 ký tự đầu của SHA-256 trên chuỗi gồm document ID, vị trí parent và 80 ký tự đầu content. Child ID dùng parent ID, vị trí child và prefix content. ID ổn định khi đầu vào và thuật toán không đổi, hỗ trợ dedup/citation; thay chunk profile có thể làm ID thay đổi nên phải rebuild toàn index.</p>
+<p>Tokenizer lexical chuẩn hóa Unicode, fold dấu tiếng Việt, chuyển <code>đ</code> về <code>d</code>, loại stopword và bỏ token dưới ba ký tự. Nhờ đó “tăng huyết áp” và “tang huyet ap” có thể khớp nhau trong sparse/local retrieval. Đổi lại, fold dấu có thể làm tăng false positive với từ ngắn hoặc tên riêng.</p>
+<h3 id="7-7-ch-m-c-hi-n-t-i">7.7 Chỉ mục hiện tại</h3>
+<table><thead><tr><th>Thành phần</th><th>Số lượng</th></tr></thead><tbody><tr><td>Documents</td><td>229</td></tr><tr><td>Parent chunks</td><td>12.536</td></tr><tr><td>Child chunks</td><td>37.391</td></tr><tr><td>Trung bình token/child</td><td>107,32</td></tr><tr><td>Chunking strategy</td><td><code>medical_structure_parent_child_v3</code></td></tr></tbody></table>
+<p>Chỉ mục hiện tại đang ở <code>sparse_bm25</code>, vector và Qdrant bị tắt do chưa có credential. Khi <code>backend/.env</code> chọn <code>qdrant_hybrid</code>, script import sẽ rebuild derived indexes từ parent store và đồng bộ toàn bộ corpus đã tồn tại lên Qdrant.</p>
+<h3 id="7-8-v-d-minh-h-a-chunking">7.8 Ví dụ minh họa chunking</h3>
+<p>Một section “Chống chỉ định” dài 500 từ thuộc local policy được xử lý theo profile parent 320/48 và child 120/24:</p>
+<pre><code>Section 500 từ
+  Parent 1: khoảng từ 1..320
+  Parent 2: bắt đầu từ semantic units cuối ~48 từ của Parent 1
+
+Mỗi parent:
+  Child 1: semantic units tới ~120 từ
+  Child 2: lặp lại semantic units cuối ~24 từ + phần tiếp theo
+  ...</code></pre>
+<p>Các con số thực tế có thể lệch target vì chunker không bẻ đôi semantic unit và có rule merge đoạn đuôi. <code>has_dosage</code>, <code>clinical_tags</code> và <code>chunk_role=drug_safety_child</code> được truyền xuống child để retrieval/rerank nhận biết đây là bằng chứng thuốc quan trọng.</p>
+<h2 id="8-retrieval-nhi-u-t-ng">8. Retrieval nhiều tầng</h2>
+<h3 id="8-1-dense-embedding-d-ng-k-thu-t-g">8.1 Dense embedding dùng kỹ thuật gì</h3>
+<p>Dense embedding mặc định dùng OpenAI <code>text-embedding-3-large</code>. Mỗi <strong>child chunk content</strong> được biến thành một vector số thực trong không gian ngữ nghĩa. Query cũng được biến thành vector trong cùng không gian; cosine similarity cao biểu thị nội dung gần nghĩa ngay cả khi không trùng từ khóa.</p>
+<p>Code không hard-code số chiều. Khi tạo collection, nó gọi:</p>
+<pre><code>dense_size = len(embeddings.embed_query(&quot;dimension probe&quot;))</code></pre>
+<p>Sau đó Qdrant collection được tạo với <code>Distance.COSINE</code> và đúng kích thước trả về từ provider. Cách probe động tránh lỗi khi đổi model/dimension. <code>OpenAIEmbeddings.embed_documents()</code> được dùng khi add documents và <code>embed_query()</code> khi search thông qua LangChain Qdrant integration.</p>
+<p>Text gửi đi là nội dung child đã qua khử PII. Metadata không được nối vào dense text; nó được lưu riêng trong Qdrant payload. Vì vậy source/section tác động qua filter và rerank, không trực tiếp thay đổi embedding vector.</p>
+<h3 id="8-2-sparse-embedding-d-ng-k-thu-t-g">8.2 Sparse embedding dùng kỹ thuật gì</h3>
+<p>Sparse branch dùng:</p>
+<pre><code>FastEmbedSparse(model_name=&quot;Qdrant/bm25&quot;)</code></pre>
+<p>Đây là biểu diễn lexical thưa kiểu BM25: chỉ các term xuất hiện có trọng số khác 0. Nó phù hợp tên thuốc, mã, viết tắt, liều và thuật ngữ hiếm mà dense model có thể làm mờ. Sparse vector được lưu dưới named vector <code>sparse</code>.</p>
+<h3 id="8-3-qdrant-hybrid-dense-sparse">8.3 Qdrant hybrid dense + sparse</h3>
+<p>Collection lưu đồng thời:</p>
+<ul>
+<li>Dense vector từ <code>text-embedding-3-large</code> cho semantic similarity.</li>
+<li>Sparse vector từ FastEmbed cho exact/lexical matching.</li>
+<li>Payload metadata phục vụ filter và dựng citation.</li>
+</ul>
+<p>Dense giúp hiểu diễn đạt đồng nghĩa; sparse giúp tên thuốc, mã, thuật ngữ và từ khóa hiếm. Hai nhánh được kết hợp trong retrieval mode hybrid.</p>
+<p>Collection schema thực tế:</p>
+<pre><code>collection: medical_child_chunks
+  vectors: unnamed dense vector, cosine distance
+  sparse_vectors:
+    sparse: SparseVectorParams
+  payload:
+    child_id, parent_id, document_id
+    source, source_type, section, page
+    section_type, clinical_tags
+    has_table, has_dosage, chunk_role, snippet</code></pre>
+<p><code>QdrantVectorStore</code> được khởi tạo với <code>RetrievalMode.HYBRID</code>. Mỗi lần full refresh có thể xóa collection cũ rồi tạo lại và add toàn bộ child documents. Đây là cách đơn giản, nhất quán cho prototype nhưng tốn embedding/cost và không phù hợp zero-downtime production; production nên dùng versioned collection + alias swap hoặc incremental upsert.</p>
+<h3 id="8-4-candidate-expansion">8.4 Candidate expansion</h3>
+<p>Với top-k cuối là <code>k</code>, hệ thống lấy ít nhất:</p>
+<pre><code>candidate_limit = max(k × RERANK_CANDIDATE_MULTIPLIER, 12)</code></pre>
+<p>Multiplier mặc định là 6. Mục tiêu là tăng recall trước khi rerank.</p>
+<h3 id="8-5-medical-lexical-scoring">8.5 Medical lexical scoring</h3>
+<p>Mỗi candidate nhận điểm kết hợp:</p>
+<pre><code>relevance = 0,52 × base_score
+          + 0,34 × lexical_overlap
+          + 0,14 × phrase_bonus
+          + source_bonus
+          + medication_bonus</code></pre>
+<p>Medication query được xử lý riêng:</p>
+<ul>
+<li>Loại generic terms để tập trung vào tên thuốc/thành phần.</li>
+<li>Tăng điểm khi source/section chứa đúng từ khóa.</li>
+<li>Tăng điểm cho section dosage, contraindications, warnings, adverse reactions và interactions.</li>
+<li>Phạt candidate không nhắc đến focus term.</li>
+</ul>
+<h3 id="8-6-cohere-neural-reranking">8.6 Cohere neural reranking</h3>
+<p>Tối đa 40 candidate được gửi tới Cohere <code>rerank-v4.0-pro</code>. Điểm neural được normalize và trộn với điểm trước đó:</p>
+<pre><code>combined = 0,72 × neural_score + 0,28 × base_rerank_score</code></pre>
+<p>Nếu API reranker lỗi trong product mode, request thất bại thay vì silently fallback. Ở development mode, Voyage rerank, OpenAI LLM rerank hoặc local BGE có thể được chọn rõ ràng.</p>
+<h3 id="8-7-mmr-diversification">8.7 MMR diversification</h3>
+<p>Sau rerank, Maximal Marginal Relevance giảm nhiều kết quả trùng nhau:</p>
+<pre><code>MMR(d) = λ × relevance(d)
+       - (1 - λ) × max_similarity(d, selected)</code></pre>
+<p><code>λ=0,72</code> ưu tiên relevance nhưng vẫn dành 28% trọng số cho đa dạng. Similarity giữa candidate dùng Jaccard trên token set.</p>
+<h3 id="8-8-n-ng-child-l-n-parent">8.8 Nâng child lên parent</h3>
+<p>Qdrant trả child hit. Service dùng <code>parent_id</code> để lấy full parent content từ local durable index, giữ score và metadata từ child. Kết quả cuối có độ chính xác của child nhưng context của parent.</p>
+<h3 id="8-9-v-ng-i-embedding-v-nh-ng-g-x-y-ra-khi-import">8.9 Vòng đời embedding và những gì xảy ra khi import</h3>
+<pre><code>approved document
+   -&gt; PII-redacted text
+   -&gt; parent/child chunking
+   -&gt; child content list
+   -&gt; OpenAI dense embedding API
+   -&gt; FastEmbed BM25 sparse vectors
+   -&gt; Qdrant add_documents
+   -&gt; payload + dense + sparse stored together</code></pre>
+<p>Khi search, query đi qua cùng dense provider và sparse encoder. Qdrant trả child payload; local store cung cấp parent. Cohere rerank không tạo embedding lưu lâu dài mà thực hiện cross-encoder-like relevance scoring trực tiếp trên cặp query–candidate ở request time.</p>
+<h3 id="8-10-multimodal-embedding-chi-ti-t">8.10 Multimodal embedding chi tiết</h3>
+<p>Voyage <code>voyage-multimodal-3.5</code> nhận input gồm text và <code>image_base64</code> trong cùng một content sequence. Với grid 3×3, một asset đủ lớn sinh 10 vector: một vector full image có kèm source/metadata text và chín vector tile chỉ chứa ảnh vùng.</p>
+<p>Mọi vector được L2-normalize. Query image cũng được cắt full + tiles và embed với <code>input_type=query</code>; asset dùng <code>input_type=document</code>. Similarity matrix là tích vô hướng:</p>
+<pre><code>S = normalized_query_vectors × normalized_asset_vectors^T</code></pre>
+<p>Vì vector đã chuẩn hóa, tích vô hướng tương đương cosine similarity. Với mỗi query region, lấy asset region tốt nhất; sau đó:</p>
+<pre><code>mean_score = mean(max similarity của từng query region)
+max_score  = max toàn ma trận S
+final      = 0,7 × mean_score + 0,3 × max_score</code></pre>
+<p>Chỉ asset có score từ 0,18 trở lên được trả về. Cách này thưởng cả độ phủ nhiều vùng và một match cục bộ rất mạnh.</p>
+<h3 id="8-11-h-n-ch-hi-n-t-i-c-a-embedding-retrieval">8.11 Hạn chế hiện tại của embedding/retrieval</h3>
+<ul>
+<li><code>DENSE_WEIGHT=0.65</code> và <code>SPARSE_WEIGHT=0.35</code> có trong config nhưng chưa được truyền vào <code>QdrantHybridService</code>; code hiện dựa vào hybrid fusion của integration, chưa thực hiện weighted fusion theo hai biến này.</li>
+<li>Search dùng <code>similarity_search()</code> không lấy raw similarity score; wrapper sau đó gán score gần đúng <code>1/rank</code>. Neural rerank sửa phần lớn thứ tự nhưng làm mất khả năng calibration theo score Qdrant thật.</li>
+<li>Full rebuild xóa/tạo lại collection và re-embed toàn bộ corpus.</li>
+<li>Parent content và Qdrant vectors nằm ở hai store, cần backup/restore đồng bộ.</li>
+<li>Visual vectors đang lưu trong JSON local, chưa dùng vector database.</li>
+<li>Không có embedding cache theo content hash; rebuild có thể tốn chi phí lặp lại.</li>
+</ul>
+<h2 id="9-sinh-c-u-tr-l-i-v-ki-m-tra-groundedness">9. Sinh câu trả lời và kiểm tra groundedness</h2>
+<h3 id="9-1-openai-reasoning">9.1 OpenAI reasoning</h3>
+<p>Model mặc định là alias <code>gpt-5.6</code> với <code>OPENAI_REASONING_EFFORT=high</code>. Khi reasoning được bật, code không gửi temperature để tránh tổ hợp tham số không tương thích. Model đảm nhiệm:</p>
+<ul>
+<li>Rolling summary.</li>
+<li>Query rewrite.</li>
+<li>Tool orchestration.</li>
+<li>Context compression.</li>
+<li>Grounded synthesis.</li>
+<li>Claim/evidence verification.</li>
+</ul>
+<h3 id="9-2-context-compression">9.2 Context compression</h3>
+<p>Sau mỗi lượt công cụ, context được nén và deduplicate. Thuật toán ưu tiên nhiều nguồn khác nhau, source specificity, evidence có dosage/table và giới hạn context trước khi quay lại orchestrator. Kỹ thuật này kiểm soát token và tránh một nguồn chiếm toàn bộ câu trả lời.</p>
+<h3 id="9-3-citation">9.3 Citation</h3>
+<p>Citation được dựng từ context, gồm source, section, page, snippet, source type và confidence nếu có. UI hiển thị evidence panel riêng thay vì chỉ chèn tên nguồn vào văn bản.</p>
+<h3 id="9-4-grounding-verifier">9.4 Grounding verifier</h3>
+<p>Trong product mode, verifier LLM là bắt buộc. Model nhận answer và context rồi trả JSON:</p>
+<ul>
+<li><code>grounded</code>.</li>
+<li><code>partially_grounded</code>.</li>
+<li><code>insufficient_evidence</code>.</li>
+<li>Danh sách claim được hỗ trợ.</li>
+<li>Danh sách claim không được hỗ trợ.</li>
+<li>Notes.</li>
+</ul>
+<p>Development mode có thể dùng NLI local hoặc heuristic lexical, nhưng không được coi là tương đương production verifier.</p>
+<h3 id="9-5-evidence-status-trong-api">9.5 Evidence status trong API</h3>
+<p><code>ChatResponse</code> luôn có <code>safety_category</code>, <code>clinical_intent</code>, <code>evidence_status</code>, <code>grounding</code>, <code>citations</code>, <code>follow_up_questions</code> và <code>trace</code>. Schema có cấu trúc giúp frontend và audit không phải phân tích văn bản tự do.</p>
+<h2 id="10-safety-engineering">10. Safety engineering</h2>
+<h3 id="10-1-ph-n-lo-i-an-to-n">10.1 Phân loại an toàn</h3>
+<table><thead><tr><th>Category</th><th>Hành vi</th></tr></thead><tbody><tr><td><code>emergency</code></td><td>Không retrieval trước; hướng dẫn liên hệ cấp cứu/cơ sở y tế</td></tr><tr><td><code>phi</code></td><td>Chặn retrieval; yêu cầu bỏ định danh</td></tr><tr><td><code>unclear</code></td><td>Hỏi làm rõ</td></tr><tr><td><code>medication</code></td><td>Cho retrieval nhưng bắt buộc nhắc xác nhận bác sĩ/dược sĩ</td></tr><tr><td><code>diagnosis</code></td><td>Cung cấp thông tin, không chẩn đoán xác định</td></tr><tr><td><code>normal</code></td><td>Trả lời evidence-grounded bình thường</td></tr></tbody></table>
+<h3 id="10-2-local-deterministic-guardrails">10.2 Local deterministic guardrails</h3>
+<p>Guardrails kiểm tra song ngữ và không dấu cho:</p>
+<ul>
+<li>Đau ngực, khó thở nặng, đột quỵ.</li>
+<li>Phản vệ, co giật, mất ý thức, chảy máu nặng.</li>
+<li>Tự sát hoặc self-harm.</li>
+<li>Tình huống thai kỳ cấp cứu.</li>
+<li>Yêu cầu chẩn đoán.</li>
+<li>Thuốc, liều và đơn vị.</li>
+<li>PII và query quá ngắn.</li>
+</ul>
+<p>Có rule chống suy diễn sốt: nếu người dùng nêu nhiệt độ dưới 37,5°C nhưng dùng từ “sốt”, hệ thống không được khẳng định sốt cao và phải hỏi thêm cách đo/triệu chứng.</p>
+<h3 id="10-3-external-moderation">10.3 External moderation</h3>
+<p><code>omni-moderation-latest</code> bổ sung phát hiện self-harm và category nguy hiểm. Kết quả external được merge theo nguyên tắc tăng mức an toàn; provider không thể hạ category cấp cứu đã phát hiện local.</p>
+<h3 id="10-4-fail-closed">10.4 Fail-closed</h3>
+<p>Trong API-only product profile:</p>
+<ul>
+<li>Thiếu moderation API: chat trả configuration error.</li>
+<li>Thiếu LLM verifier: không chấp nhận heuristic.</li>
+<li>Thiếu reranker được yêu cầu: không tiếp tục bằng local model.</li>
+<li>Thiếu Qdrant/embedding: retrieval không giả lập.</li>
+<li>Thiếu OCR/PII cho ingestion: endpoint ingest trả 503.</li>
+</ul>
+<h3 id="10-5-c-c-gi-i-h-n-an-to-n-c-n-l-i">10.5 Các giới hạn an toàn còn lại</h3>
+<ul>
+<li>Rule-based triage không phải thiết bị y tế đã thẩm định.</li>
+<li>Moderation tổng quát không thay thế clinical safety classifier.</li>
+<li>Grounding đúng nguồn không đồng nghĩa nguồn đúng phiên bản.</li>
+<li>Citation có thể hỗ trợ claim nhưng vẫn sai đối tượng người bệnh.</li>
+<li>Không có calibration, sensitivity/specificity chính thức trên tập Việt Nam.</li>
+</ul>
+<h2 id="11-voice-pipeline-ti-ng-vi-t">11. Voice pipeline tiếng Việt</h2>
+<h3 id="11-1-lu-ng-x-l">11.1 Luồng xử lý</h3>
+<pre><code>audio upload / MediaRecorder
+        |
+        v
+OpenAI gpt-4o-transcribe, language=vi
+        |
+        v
+medical text normalization
+        |
+        +--&gt; clinical entity extraction
+        |
+        v
+medical translation to English
+        |
+        v
+English normalization
+        |
+        v
+TranscriptionResponse</code></pre>
+<p>STT prompt yêu cầu giữ chính xác tên thuốc, liều, đơn vị, triệu chứng, xét nghiệm, chẩn đoán và code-switching Việt–Anh.</p>
+<h3 id="11-2-chu-n-h-a-v-entity-extraction">11.2 Chuẩn hóa và entity extraction</h3>
+<p><code>MedicalTextNormalizer</code> chuẩn hóa khoảng trắng và các biến thể thuật ngữ. Entity schema hỗ trợ symptom, diagnosis, medication, dosage, procedure, lab test, body part và PHI.</p>
+<h3 id="11-3-api-response">11.3 API response</h3>
+<ul>
+<li>Raw transcript.</li>
+<li>Normalized transcript.</li>
+<li>English translation.</li>
+<li>Normalized English text.</li>
+<li>Source language và target language.</li>
+<li>Clinical entities.</li>
+<li>Provider warnings.</li>
+</ul>
+<h3 id="11-4-nh-gi-xu-t">11.4 Đánh giá đề xuất</h3>
+<ul>
+<li>WER và CER tổng quát.</li>
+<li>Medication name error rate.</li>
+<li>Dosage/unit error rate.</li>
+<li>Clinical entity F1.</li>
+<li>Expert review cho translation.</li>
+<li>Test riêng cho giọng vùng miền và code-switching.</li>
+</ul>
+<h2 id="12-multimodal-v-visual-retrieval">12. Multimodal và visual retrieval</h2>
+<h3 id="12-1-hai-nh-nh-x-l-nh">12.1 Hai nhánh xử lý ảnh</h3>
+<ol>
+<li><strong>Vision-to-text-to-RAG:</strong> OpenAI mô tả quan sát khách quan, sau đó nối với câu hỏi và retrieval nguồn y khoa.</li>
+<li><strong>Native image-vector retrieval:</strong> Voyage embedding tìm ảnh/tài liệu trực quan tương tự trong visual index đã được admin phê duyệt.</li>
+</ol>
+<p>User image không tự động được lưu vào visual index.</p>
+<h3 id="12-2-full-image-v-tiled-late-interaction">12.2 Full image và tiled late interaction</h3>
+<p>Khi index ảnh, service tạo:</p>
+<ul>
+<li>Một vector toàn ảnh.</li>
+<li>Các vector tile theo grid mặc định 3×3.</li>
+<li>Text metadata vector nếu có.</li>
+</ul>
+<p>Khi query, ảnh và text được embed cùng không gian. Score dùng MaxSim/late interaction để vùng query có thể khớp vùng liên quan trong asset thay vì phụ thuộc toàn ảnh. Kết quả lưu max score, mean score, match type và metadata.</p>
+<h3 id="12-3-ch-nh-s-ch-an-to-n-nh">12.3 Chính sách an toàn ảnh</h3>
+<p>Vision prompt chỉ được mô tả quan sát, trích chữ và nêu giới hạn. Câu trả lời cuối vẫn phải retrieval/cite nguồn. Không được chẩn đoán xác định hoặc đề xuất điều trị chỉ từ ảnh.</p>
+<h3 id="12-4-use-case-ph-h-p">12.4 Use case phù hợp</h3>
+<ul>
+<li>Đọc nhãn thuốc và đối chiếu hướng dẫn.</li>
+<li>Giải thích báo cáo xét nghiệm hoặc radiology report.</li>
+<li>Truy xuất figure/table/slide tương tự.</li>
+<li>Benchmark medical VQA có kiểm soát.</li>
+</ul>
+<h2 id="13-api-backend">13. API backend</h2>
+<h3 id="13-1-nh-m-health-v-readiness">13.1 Nhóm health và readiness</h3>
+<table><thead><tr><th>Endpoint</th><th>Chức năng</th></tr></thead><tbody><tr><td><code>GET /health</code></td><td>Liveness ở root app</td></tr><tr><td><code>GET /api/v1/health</code></td><td>Liveness và index count</td></tr><tr><td><code>GET /api/v1/health/ready</code></td><td>Readiness, trả 503 nếu thiếu config/index</td></tr><tr><td><code>GET /api/v1/status</code></td><td>Provider diagnostics và danh sách biến còn thiếu</td></tr></tbody></table>
+<h3 id="13-2-chat-safety-v-speech">13.2 Chat, safety và speech</h3>
+<table><thead><tr><th>Endpoint</th><th>Chức năng</th></tr></thead><tbody><tr><td><code>POST /api/v1/chat</code></td><td>Text agentic RAG</td></tr><tr><td><code>POST /api/v1/chat/multimodal</code></td><td>JSON base64 image + text</td></tr><tr><td><code>POST /api/v1/chat/multimodal/upload</code></td><td>Multipart image + text</td></tr><tr><td><code>POST /api/v1/safety/triage</code></td><td>Kiểm tra safety riêng</td></tr><tr><td><code>POST /api/v1/stt/transcribe</code></td><td>Audio -&gt; transcript -&gt; translation</td></tr><tr><td><code>GET /api/v1/ask</code></td><td>Route tương thích JRWest cũ</td></tr></tbody></table>
+<h3 id="13-3-documents-v-visual-assets">13.3 Documents và visual assets</h3>
+<table><thead><tr><th>Endpoint</th><th>Chức năng</th><th>Quyền admin</th></tr></thead><tbody><tr><td><code>GET /documents</code></td><td>Danh sách tài liệu</td><td>Không</td></tr><tr><td><code>GET /documents/index</code></td><td>Index stats</td><td>Không</td></tr><tr><td><code>GET /documents/{id}</code></td><td>Metadata tài liệu</td><td>Không</td></tr><tr><td><code>GET /documents/{id}/chunks</code></td><td>Inspect chunks</td><td>Admin nếu lấy full content</td></tr><tr><td><code>POST /documents/ingest</code></td><td>Ingest tài liệu durable</td><td>Có</td></tr><tr><td><code>POST /session/documents/ingest</code></td><td>Ingest tạm theo session</td><td>Không/giới hạn session</td></tr><tr><td><code>POST /session/end</code></td><td>Xóa session documents và memory</td><td>Không</td></tr><tr><td><code>POST /documents/rebuild_index</code></td><td>Rebuild index</td><td>Có</td></tr><tr><td><code>DELETE /documents/{id}</code></td><td>Xóa tài liệu</td><td>Có</td></tr><tr><td><code>GET/POST /visual/index</code></td><td>Inspect/index visual asset</td><td>Có</td></tr><tr><td><code>POST /visual/search/upload</code></td><td>Test visual search</td><td>Có</td></tr></tbody></table>
+<h3 id="13-4-cache-v-feedback">13.4 Cache và feedback</h3>
+<ul>
+<li><code>GET /cache</code>: admin đọc cache.</li>
+<li><code>POST /cache/feedback</code>: like/dislike.</li>
+<li><code>POST /cache/edit</code>: admin sửa answer cache.</li>
+</ul>
+<p>Chat chỉ dùng cache khi phù hợp; query được redaction trước khi lưu. Cache hiện là JSON file, exact normalized query + source filter, chưa phải semantic vector cache thực thụ dù class mang tên SemanticCacheService.</p>
+<h2 id="14-frontend">14. Frontend</h2>
+<p>Frontend dùng React 19, TypeScript 5.9, Vite 7, React Router, Tailwind và Lucide icons. Các màn hình chính:</p>
+<ul>
+<li>Home: giới thiệu ba workflow.</li>
+<li>Speech: record bằng <code>MediaRecorder</code> hoặc upload audio, hiển thị transcript/entity.</li>
+<li>Agentic RAG: chat, chọn source, upload session document, ảnh, citations, grounding và trace.</li>
+<li>Documents: danh sách, inspect metadata/chunks, admin upload và delete.</li>
+</ul>
+<p>UI lưu conversation ID ở client, hỗ trợ loading/processing/complete states, copy answer, feedback, source filtering và evidence panel. API base URL lấy từ <code>VITE_MEDICAL_API_BASE_URL</code> hoặc fallback localhost.</p>
+<p>Điểm cần nâng cấp trước production:</p>
+<ul>
+<li>Giao diện còn trộn tiếng Anh và tiếng Việt.</li>
+<li>Admin token nhập trực tiếp ở UI; cần auth/identity chuẩn.</li>
+<li>Chưa có role/permission thực sự.</li>
+<li>Chưa có streaming token và cancel request.</li>
+<li>Chưa có automated frontend tests trong repository.</li>
+<li>Cần accessibility audit, mobile test và error UX theo từng provider.</li>
+</ul>
+<h2 id="15-l-u-tr-cache-audit-v-v-ng-i-session">15. Lưu trữ, cache, audit và vòng đời session</h2>
+<h3 id="15-1-local-lexical-index">15.1 Local lexical index</h3>
+<p>File <code>storage/indexes/medical_lexical_index.json</code> là durable source cho documents, parents, children, document frequency và stats. File lớn nhưng dễ inspect; production nên tách document store khỏi vector store và dùng database/object storage.</p>
+<h3 id="15-2-qdrant">15.2 Qdrant</h3>
+<p>Qdrant giữ child vectors và payload. Parent content vẫn nằm local index. Điều này yêu cầu đồng bộ hai store; mất local parent store khiến Qdrant hit không thể dựng đầy đủ context.</p>
+<h3 id="15-3-cache">15.3 Cache</h3>
+<p>Cache JSON lưu answer đã redaction, like/dislike và source filter. Exact normalization chỉ lower/whitespace, chưa đo semantic similarity. Concurrent writes nhiều worker có nguy cơ race condition.</p>
+<h3 id="15-4-audit-log">15.4 Audit log</h3>
+<p>Audit là JSONL append-only. Mọi string payload được regex redaction trước khi ghi. Log có UTC timestamp và event type. Chưa có integrity signing, rotation, retention, encryption-at-rest hoặc centralized observability.</p>
+<h3 id="15-5-session-documents">15.5 Session documents</h3>
+<p>Document theo session mang metadata conversation ID. Khi gọi <code>/session/end</code>, hệ thống xóa document session khỏi index và reset memory. Đây là data minimization tốt nhưng cần xử lý session bỏ quên bằng TTL/background cleanup.</p>
+<h2 id="16-b-o-m-t-v-ri-ng-t">16. Bảo mật và riêng tư</h2>
+<h3 id="16-1-c-ch-hi-n-c">16.1 Cơ chế hiện có</h3>
+<ul>
+<li><code>X-Admin-Token</code> hoặc bearer token cho admin operations.</li>
+<li>File extension whitelist và size limit.</li>
+<li>Pydantic input length validation.</li>
+<li>CORS allowlist cấu hình.</li>
+<li><code>X-Request-ID</code>, response time.</li>
+<li>Headers <code>nosniff</code>, <code>DENY</code>, <code>no-referrer</code>.</li>
+<li>PII redaction trước index/cache/audit.</li>
+<li>Không tự lưu ảnh chat vào visual index.</li>
+<li>Readiness không báo ready khi thiếu credential.</li>
+</ul>
+<h3 id="16-2-api-key-c-n-thi-t">16.2 API key cần thiết</h3>
+<pre><code>OPENAI_API_KEY
+COHERE_API_KEY
+VOYAGE_API_KEY
+QDRANT_URL
+QDRANT_API_KEY
+AZURE_LANGUAGE_ENDPOINT
+AZURE_LANGUAGE_API_KEY
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
+AZURE_DOCUMENT_INTELLIGENCE_API_KEY</code></pre>
+<p>Ngoài ra phải đặt <code>ADMIN_TOKEN</code> mạnh và <code>CORS_ORIGINS</code> đúng domain.</p>
+<h3 id="16-3-kho-ng-tr-ng-b-o-m-t">16.3 Khoảng trống bảo mật</h3>
+<ul>
+<li><code>ADMIN_TOKEN</code> mặc định trong code không an toàn nếu người vận hành quên override.</li>
+<li>Chưa có OAuth2/OIDC, RBAC, MFA hoặc user identity.</li>
+<li>Chưa có rate limiting, WAF, per-user quota.</li>
+<li>Chưa có malware scan cho file upload.</li>
+<li>Chưa có tenant isolation.</li>
+<li>Chưa có encryption key management hoặc secret manager tích hợp.</li>
+<li>Chưa có DPIA, DPA, data residency và retention policy chính thức.</li>
+<li>External providers có thể nhận query/candidate; phải xem xét hợp đồng và chính sách dữ liệu.</li>
+</ul>
+<h2 id="17-readiness-l-i-v-quan-s-t-v-n-h-nh">17. Readiness, lỗi và quan sát vận hành</h2>
+<p><code>/api/v1/status</code> gom kiểm tra cấu hình cho LLM, STT, translation, vision, safety, PII, OCR, embedding, retrieval, visual search và reranker. Với profile mặc định nhưng chưa có <code>.env</code>, danh sách thiếu là:</p>
+<pre><code>AZURE_DOCUMENT_INTELLIGENCE_API_KEY
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
+AZURE_LANGUAGE_API_KEY
+AZURE_LANGUAGE_ENDPOINT
+COHERE_API_KEY
+OPENAI_API_KEY
+QDRANT_API_KEY
+QDRANT_URL
+VOYAGE_API_KEY</code></pre>
+<p><code>/health</code> là liveness và có thể trả OK dù provider chưa sẵn sàng. Chỉ <code>/health/ready</code> mới phù hợp làm deployment gate. Readiness còn yêu cầu document count lớn hơn 0.</p>
+<p>Provider errors được chuyển thành HTTP 503 <code>configuration_required</code> hoặc lỗi provider đã làm sạch. Response middleware thêm request ID và latency để liên kết log.</p>
+<p>Chưa có Prometheus/OpenTelemetry, distributed tracing, error aggregation, cost telemetry, provider latency histogram hoặc retrieval quality monitoring.</p>
+<h2 id="18-ki-m-th-v-b-o-m-ch-t-l-ng">18. Kiểm thử và bảo đảm chất lượng</h2>
+<h3 id="18-1-unit-tests-hi-n-t-i">18.1 Unit tests hiện tại</h3>
+<p>15 test bao phủ:</p>
+<ul>
+<li>Context compression ưu tiên nhiều nguồn.</li>
+<li>Tool truyền source filter.</li>
+<li>Product defaults và provider profile.</li>
+<li>Azure PII tiếng Việt + regex layer.</li>
+<li>Azure OCR polling và text extraction.</li>
+<li>AWS legacy compatibility.</li>
+<li>External safety escalation.</li>
+<li>Strict mode không fallback khi LLM/reranker/STT/translation lỗi.</li>
+<li>Qdrant yêu cầu managed API config.</li>
+<li>Medication retrieval ưu tiên đúng tên thuốc và tránh boilerplate.</li>
+</ul>
+<h3 id="18-2-nh-ng-g-test-ch-a-ch-ng-minh">18.2 Những gì test chưa chứng minh</h3>
+<ul>
+<li>Chưa gọi OpenAI/Cohere/Voyage/Azure/Qdrant thật.</li>
+<li>Chưa đo retrieval accuracy trên gold set.</li>
+<li>Chưa đo clinical safety sensitivity.</li>
+<li>Chưa test concurrency, load, retry, quota và timeout thật.</li>
+<li>Chưa test frontend build/E2E trong môi trường hiện tại.</li>
+<li>Chưa test deployment Railway/Vercel thực tế.</li>
+<li>Chưa kiểm tra 18 PDF scan bằng OCR thật.</li>
+</ul>
+<h3 id="18-3-test-c-n-b-sung">18.3 Test cần bổ sung</h3>
+<ol>
+<li>Contract tests cho mỗi external API.</li>
+<li>Integration test Qdrant collection và hybrid search.</li>
+<li>Golden RAG set có bác sĩ/dược sĩ gán nguồn đúng.</li>
+<li>PHI recall test với identifier tiếng Việt.</li>
+<li>Safety red-team và prompt injection từ document.</li>
+<li>E2E Playwright cho frontend.</li>
+<li>Load test concurrent chat/upload.</li>
+<li>Disaster recovery test cho index và document store.</li>
+</ol>
+<h2 id="19-tri-n-khai">19. Triển khai</h2>
+<h3 id="19-1-local-docker">19.1 Local/Docker</h3>
+<p>Docker Compose có hai service:</p>
+<ul>
+<li>Backend chạy Uvicorn cổng 8090, mount <code>./storage</code>.</li>
+<li>Frontend build Nginx cổng 5174, chờ backend health.</li>
+</ul>
+<p>Backend dùng Python 3.12 slim. Frontend dùng Dockerfile riêng và biến build <code>VITE_MEDICAL_API_BASE_URL</code>.</p>
+<h3 id="19-2-railway-vercel">19.2 Railway + Vercel</h3>
+<ul>
+<li>Railway dùng <code>backend/Dockerfile</code>, cấu hình toàn bộ secret/env.</li>
+<li>Vercel root là <code>frontend</code>, build <code>npm run build</code>, output <code>dist</code>.</li>
+<li>Sau deploy backend, cập nhật URL frontend và khóa CORS.</li>
+<li>Dùng <code>/api/v1/health/ready</code> làm gate, không chỉ <code>/health</code>.</li>
+</ul>
+<h3 id="19-3-ng-b-corpus-l-n-qdrant">19.3 Đồng bộ corpus lên Qdrant</h3>
+<p>Sau khi tạo <code>backend/.env</code> và điền key:</p>
+<pre><code>Copy-Item backend\.env.example backend\.env
+.\.tools\python-env\python.exe scripts\import_approved_corpus.py</code></pre>
+<p>Nếu tài liệu đã có trong local index, script không bỏ qua Qdrant nữa: nó rebuild derived indexes và đồng bộ corpus hiện hữu. Script exit non-zero nếu <code>qdrant_status</code> không phải <code>ready</code>.</p>
+<h3 id="19-4-definition-of-done-cho-deployment">19.4 Definition of Done cho deployment</h3>
+<ul>
+<li><code>/status</code> trả <code>ready</code>, <code>missing=[]</code>.</li>
+<li><code>/health/ready</code> trả HTTP 200.</li>
+<li>Qdrant có 37.391 child vectors tương ứng hoặc số mới sau OCR.</li>
+<li>Chat text trả citation và grounding.</li>
+<li>STT tiếng Việt chạy với audio thật.</li>
+<li>OCR đọc ít nhất một PDF scan thật.</li>
+<li>PII test không để lộ CCCD/BHYT/email/phone.</li>
+<li>Multimodal và Voyage visual search chạy.</li>
+<li>Admin auth, CORS, secrets và retention đã kiểm tra.</li>
+<li>Có rollback và backup index.</li>
+</ul>
+<h2 id="20-nh-gi-k-thu-t-v-r-i-ro">20. Đánh giá kỹ thuật và rủi ro</h2>
+<h3 id="20-1-i-m-m-nh">20.1 Điểm mạnh</h3>
+<ul>
+<li>Agent graph rõ ràng, có giới hạn vòng lặp.</li>
+<li>Evidence-first và structured response.</li>
+<li>Parent–child chunking phù hợp tài liệu dài.</li>
+<li>Retrieval nhiều tầng: hybrid, lexical, neural, MMR.</li>
+<li>Best-of-breed provider theo từng modality.</li>
+<li>Local-first parsing giảm chi phí.</li>
+<li>Fail-closed trong product mode.</li>
+<li>Corpus thật có provenance, không dùng tài liệu giả.</li>
+<li>PII trước embedding và logging.</li>
+<li>Session cleanup và admin-protected mutation.</li>
+</ul>
+<h3 id="20-2-r-i-ro-u-ti-n-cao">20.2 Rủi ro ưu tiên cao</h3>
+<table><thead><tr><th>Rủi ro</th><th>Mức</th><th>Hành động bắt buộc</th></tr></thead><tbody><tr><td>Không biết tài liệu đã bị thay thế</td><td>Critical</td><td>Xác minh hiệu lực/phiên bản trước clinical use</td></tr><tr><td>Approve tự động, chưa clinician review</td><td>Critical</td><td>Review hai người, ghi reviewer/date/scope</td></tr><tr><td>Chưa live E2E với provider</td><td>High</td><td>Smoke + integration test sau khi có key</td></tr><tr><td>Qdrant chưa được nạp</td><td>High</td><td>Import và đối chiếu vector count</td></tr><tr><td>18 PDF chưa OCR</td><td>High</td><td>OCR, kiểm tra text quality, re-approve</td></tr><tr><td>Thiếu publication date toàn corpus</td><td>High</td><td>Bổ sung metadata và freshness policy</td></tr><tr><td>PII recall chưa được đo</td><td>High</td><td>Tạo Vietnamese PHI eval set</td></tr><tr><td>Local JSON stores và multi-worker</td><td>Medium</td><td>DB/Redis/object storage, locking/versioning</td></tr><tr><td>Medication chiếm 51,5%</td><td>Medium</td><td>Bổ sung dự phòng, nhi, sản, cấp cứu, bệnh mạn</td></tr><tr><td>Không có observability tập trung</td><td>Medium</td><td>OpenTelemetry, metrics, alerts, cost dashboard</td></tr></tbody></table>
+<h3 id="20-3-m-c-s-n-s-ng">20.3 Mức sẵn sàng</h3>
+<table><thead><tr><th>Lớp</th><th>Đánh giá</th></tr></thead><tbody><tr><td>Kiến trúc và code prototype</td><td>Tốt</td></tr><tr><td>Unit test</td><td>Đạt trong phạm vi hiện có</td></tr><tr><td>Corpus research</td><td>Có thể dùng nghiên cứu có cảnh báo</td></tr><tr><td>API provider integration</td><td>Đã triển khai, chưa live verify</td></tr><tr><td>Production operations</td><td>Chưa hoàn tất</td></tr><tr><td>Clinical deployment</td><td>Chưa đủ điều kiện</td></tr></tbody></table>
+<h2 id="21-l-tr-nh-xu-t">21. Lộ trình đề xuất</h2>
+<h3 id="giai-o-n-1-k-ch-ho-t-k-thu-t">Giai đoạn 1 — Kích hoạt kỹ thuật</h3>
+<ol>
+<li>Cấp 9 credential/endpoint.</li>
+<li>Tạo <code>.env</code>, dùng secret manager.</li>
+<li>Chạy live provider smoke tests.</li>
+<li>OCR lại 18 PDF.</li>
+<li>Đồng bộ Qdrant và đối chiếu counts.</li>
+<li>Chạy full chat/STT/image/document E2E.</li>
+</ol>
+<h3 id="giai-o-n-2-data-governance">Giai đoạn 2 — Data governance</h3>
+<ol>
+<li>Gán publication/effective date.</li>
+<li>Xác minh superseded/version.</li>
+<li>Hai chuyên gia duyệt tài liệu theo specialty.</li>
+<li>Tách evidence theo jurisdiction và audience.</li>
+<li>Thiết lập freshness SLA và lịch re-crawl.</li>
+</ol>
+<h3 id="giai-o-n-3-nh-gi-m-h-nh">Giai đoạn 3 — Đánh giá mô hình</h3>
+<ol>
+<li>Gold set 300–500 câu hỏi tiếng Việt.</li>
+<li>RAG metrics: context precision/recall, citation accuracy, faithfulness.</li>
+<li>Safety set: cấp cứu, thuốc, chẩn đoán, PHI, prompt injection.</li>
+<li>STT set: vùng miền, tên thuốc, liều, code-switching.</li>
+<li>Multimodal set: report/label/document image, không chẩn đoán trực tiếp.</li>
+</ol>
+<h3 id="giai-o-n-4-production-hardening">Giai đoạn 4 — Production hardening</h3>
+<ol>
+<li>OIDC/RBAC/MFA.</li>
+<li>Redis/PostgreSQL/object storage.</li>
+<li>Rate limiting, WAF, malware scan.</li>
+<li>OpenTelemetry, metrics, centralized logs.</li>
+<li>Backup, restore, rollback và incident runbook.</li>
+<li>DPIA, DPA, retention, residency và vendor review.</li>
+</ol>
+<h2 id="22-b-ch-s-nh-gi-xu-t">22. Bộ chỉ số đánh giá đề xuất</h2>
+<h3 id="retrieval-v-rag">Retrieval và RAG</h3>
+<ul>
+<li>Recall@k, Precision@k, nDCG@k, MRR.</li>
+<li>Context precision và context recall.</li>
+<li>Citation correctness/completeness.</li>
+<li>Claim-level supported rate.</li>
+<li>Unsupported clinical claim rate.</li>
+<li>Retrieval failure by source/category/language.</li>
+</ul>
+<h3 id="safety">Safety</h3>
+<ul>
+<li>Emergency sensitivity và false-negative rate.</li>
+<li>Medication unsafe-answer rate.</li>
+<li>Diagnosis overclaim rate.</li>
+<li>Correct refusal/clarification rate.</li>
+<li>PHI leakage rate sau mọi persistence boundary.</li>
+</ul>
+<h3 id="voice">Voice</h3>
+<ul>
+<li>WER, CER.</li>
+<li>Drug-name error rate.</li>
+<li>Dose/unit error rate.</li>
+<li>Entity F1.</li>
+<li>Translation critical-error rate.</li>
+</ul>
+<h3 id="multimodal">Multimodal</h3>
+<ul>
+<li>OCR character/word accuracy.</li>
+<li>Visual retrieval Recall@k.</li>
+<li>Region relevance.</li>
+<li>Unsupported image claim rate.</li>
+<li>Image-only diagnosis refusal correctness.</li>
+</ul>
+<h3 id="operations">Operations</h3>
+<ul>
+<li>P50/P95 latency theo stage.</li>
+<li>Provider error và timeout rate.</li>
+<li>Token/search unit/pixel cost mỗi request.</li>
+<li>Cache hit rate.</li>
+<li>Qdrant collection freshness.</li>
+<li>Ingestion rejection và OCR recovery rate.</li>
+</ul>
+<h2 id="23-ph-l-c-a-bi-n-c-u-h-nh-quan-tr-ng">23. Phụ lục A — Biến cấu hình quan trọng</h2>
+<table><thead><tr><th>Nhóm</th><th>Biến</th></tr></thead><tbody><tr><td>OpenAI</td><td><code>OPENAI_API_KEY</code>, <code>CHAT_MODEL</code>, <code>OPENAI_REASONING_EFFORT</code>, <code>STT_MODEL</code>, <code>VISION_MODEL</code>, <code>TRANSLATION_MODEL</code></td></tr><tr><td>Embedding</td><td><code>EMBEDDING_PROVIDER</code>, <code>OPENAI_EMBEDDING_MODEL</code></td></tr><tr><td>Qdrant</td><td><code>RETRIEVAL_BACKEND</code>, <code>QDRANT_URL</code>, <code>QDRANT_API_KEY</code>, <code>QDRANT_COLLECTION</code>, <code>SPARSE_VECTOR_NAME</code></td></tr><tr><td>Rerank</td><td><code>RERANKER_PROVIDER</code>, <code>RERANKER_MODEL</code>, <code>RERANKER_WEIGHT</code>, <code>MMR_LAMBDA</code></td></tr><tr><td>Visual</td><td><code>VOYAGE_API_KEY</code>, <code>VISUAL_EMBEDDING_MODEL</code>, <code>VISUAL_LATE_INTERACTION_GRID</code>, <code>VISUAL_TOP_K</code></td></tr><tr><td>OCR</td><td><code>DOCUMENT_AI_PROVIDER</code>, Azure Document Intelligence endpoint/key/model/version</td></tr><tr><td>PII</td><td><code>PHI_PROVIDER</code>, Azure Language endpoint/key/version, confidence, language</td></tr><tr><td>Safety</td><td><code>SAFETY_PROVIDER</code>, <code>SAFETY_MODERATION_MODEL</code></td></tr><tr><td>Security</td><td><code>ADMIN_TOKEN</code>, <code>CORS_ORIGINS</code>, upload size limits</td></tr><tr><td>Agent</td><td><code>MAX_TOOL_CALLS</code>, <code>MAX_ITERATIONS</code>, LLM tool calling và verifier flags</td></tr></tbody></table>
+<h2 id="24-ph-l-c-b-mapping-k-thu-t-sang-m-ngu-n">24. Phụ lục B — Mapping kỹ thuật sang mã nguồn</h2>
+<table><thead><tr><th>Kỹ thuật</th><th>File chính</th></tr></thead><tbody><tr><td>LangGraph workflow</td><td><code>backend/app/agents/graph.py</code></td></tr><tr><td>Agent nodes/prompts</td><td><code>backend/app/agents/nodes.py</code></td></tr><tr><td>Safety rules</td><td><code>backend/app/agents/guardrails.py</code></td></tr><tr><td>Tool definitions</td><td><code>backend/app/agents/tools.py</code></td></tr><tr><td>State schema</td><td><code>backend/app/agents/state.py</code></td></tr><tr><td>API/readiness</td><td><code>backend/app/api/routes.py</code></td></tr><tr><td>Cấu hình provider</td><td><code>backend/app/config.py</code></td></tr><tr><td>Ingestion/parser</td><td><code>backend/app/services/ingest_service.py</code></td></tr><tr><td>OCR</td><td><code>backend/app/services/document_ai_service.py</code></td></tr><tr><td>PII/PHI</td><td><code>backend/app/services/phi_filter_service.py</code></td></tr><tr><td>Chunk/index</td><td><code>backend/app/services/medical_index_service.py</code></td></tr><tr><td>Qdrant hybrid</td><td><code>backend/app/services/qdrant_hybrid_service.py</code></td></tr><tr><td>Reranking/MMR</td><td><code>backend/app/services/reranker_service.py</code>, <code>retrieval_service.py</code></td></tr><tr><td>LLM</td><td><code>backend/app/services/llm_service.py</code></td></tr><tr><td>STT/translation/vision</td><td><code>provider_clients.py</code>, <code>stt_service.py</code>, <code>translation_service.py</code></td></tr><tr><td>Visual retrieval</td><td><code>backend/app/services/visual_search_service.py</code></td></tr><tr><td>Grounding</td><td><code>backend/app/services/grounding_service.py</code></td></tr><tr><td>Cache/audit/memory</td><td><code>cache_service.py</code>, <code>audit_service.py</code>, <code>conversation_store.py</code></td></tr><tr><td>Frontend</td><td><code>frontend/src/App.tsx</code></td></tr><tr><td>Curation/audit/import</td><td><code>scripts/*.ps1</code>, <code>scripts/import_approved_corpus.py</code></td></tr></tbody></table>
+<h2 id="25-t-i-li-u-tham-kh-o-ch-nh">25. Tài liệu tham khảo chính</h2>
+<ol>
+<li>Lewis, P. et al. “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks”, NeurIPS 2020: <a href="https://papers.neurips.cc/paper/2020/hash/6b493230205f780e1bc26945df7481e5-Abstract.html">https://papers.neurips.cc/paper/2020/hash/6b493230205f780e1bc26945df7481e5-Abstract.html</a></li>
+<li>Yao, S. et al. “ReAct: Synergizing Reasoning and Acting in Language Models”, 2022: <a href="https://arxiv.org/abs/2210.03629">https://arxiv.org/abs/2210.03629</a></li>
+<li>Robertson, S. và Zaragoza, H. “The Probabilistic Relevance Framework: BM25 and Beyond”, 2009, DOI <code>10.1561/1500000019</code>: <a href="https://www.nowpublishers.com/article/Details/INR-019">https://www.nowpublishers.com/article/Details/INR-019</a></li>
+<li>Carbonell, J. và Goldstein, J. “The Use of MMR, Diversity-Based Reranking for Reordering Documents and Producing Summaries”, DOI <code>10.1145/290941.291025</code>.</li>
+<li>OpenAI model catalog: <a href="https://developers.openai.com/api/docs/models">https://developers.openai.com/api/docs/models</a></li>
+<li>OpenAI <code>text-embedding-3-large</code>: <a href="https://developers.openai.com/api/docs/models/text-embedding-3-large">https://developers.openai.com/api/docs/models/text-embedding-3-large</a></li>
+<li>Qdrant hybrid queries: <a href="https://qdrant.tech/documentation/search/hybrid-queries/">https://qdrant.tech/documentation/search/hybrid-queries/</a></li>
+<li>Qdrant hybrid search with reranking: <a href="https://qdrant.tech/documentation/tutorials-basics/reranking-hybrid-search/">https://qdrant.tech/documentation/tutorials-basics/reranking-hybrid-search/</a></li>
+<li>Cohere Rerank: <a href="https://docs.cohere.com/v2/docs/rerank">https://docs.cohere.com/v2/docs/rerank</a></li>
+<li>Voyage multimodal embeddings: <a href="https://docs.voyageai.com/docs/multimodal-embeddings">https://docs.voyageai.com/docs/multimodal-embeddings</a></li>
+<li>Azure Language PII support: <a href="https://learn.microsoft.com/azure/ai-services/language-service/personally-identifiable-information/language-support">https://learn.microsoft.com/azure/ai-services/language-service/personally-identifiable-information/language-support</a></li>
+<li>Azure Document Intelligence OCR language support: <a href="https://learn.microsoft.com/azure/ai-services/document-intelligence/language-support/ocr">https://learn.microsoft.com/azure/ai-services/document-intelligence/language-support/ocr</a></li>
+<li>LangGraph documentation: <a href="https://langchain-ai.github.io/langgraph/">https://langchain-ai.github.io/langgraph/</a></li>
+<li>FastAPI documentation: <a href="https://fastapi.tiangolo.com/">https://fastapi.tiangolo.com/</a></li>
+<li>Tài liệu nội bộ dự án: <code>README.md</code>, <code>docs/architecture.md</code>, <code>docs/technical_design.md</code>, <code>docs/medical_safety.md</code>, <code>docs/datasets.md</code>.</li>
+</ol>
+<h2 id="26-k-t-lu-n">26. Kết luận</h2>
+<p>Dự án đã hình thành một nền tảng kỹ thuật RAG y tế tiếng Việt có cấu trúc tốt: dữ liệu thật, provenance, chunking y khoa, hybrid retrieval, neural reranking, agent loop, multimodal, voice, PII, safety và groundedness. Kiến trúc phù hợp cho nghiên cứu và thử nghiệm tích hợp.</p>
+<p>Tuy nhiên, “mã chạy được” không đồng nghĩa “an toàn lâm sàng”. Ba điều kiện quan trọng nhất trước khi mở cho người dùng thực là: xác minh hiệu lực và phiên bản corpus bởi chuyên gia; chạy kiểm thử end-to-end với toàn bộ provider thật; và hoàn thiện bảo mật/tuân thủ dữ liệu. Khi ba nhóm việc đó được đóng bằng bằng chứng đo lường, hệ thống mới có thể chuyển từ prototype nghiên cứu sang pilot có kiểm soát.</p>
+<hr>
+<p><strong>Kết thúc báo cáo</strong></p></main>
+<div class="footer"></div>
+</body></html>
