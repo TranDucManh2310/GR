@@ -4,6 +4,7 @@ from functools import cached_property
 from app.config import get_settings
 from app.schemas import EvidenceStatus, GroundingCheck
 from app.services.llm_service import LLMService
+from app.services.service_errors import ServiceConfigurationError
 
 try:
     from transformers import pipeline
@@ -23,6 +24,16 @@ class GroundingService:
                 notes=["Không có context truy xuất để kiểm tra groundedness."],
             )
 
+        if self.settings.require_api_services:
+            if not self.settings.use_llm_grounding_verifier:
+                raise ServiceConfigurationError(
+                    "USE_LLM_GROUNDING_VERIFIER must be true when REQUIRE_API_SERVICES=true."
+                )
+            llm_check = self._check_with_llm(answer, contexts)
+            if llm_check is None:
+                raise ServiceConfigurationError("LLM grounding verifier is not configured.")
+            return llm_check
+
         llm_check = self._check_with_llm(answer, contexts)
         if llm_check:
             return llm_check
@@ -38,6 +49,8 @@ class GroundingService:
             return None
         llm = self.llm_service.get_chat_model(temperature=0.0)
         if llm is None:
+            if self.settings.require_api_services:
+                raise ServiceConfigurationError("LLM grounding verifier requires a configured LLM API provider.")
             return None
 
         context_text = self._context_text(contexts)
@@ -70,6 +83,8 @@ CÂU TRẢ LỜI:
                 notes=[*list(data.get("notes", [])), "Đã kiểm tra bằng LLM grounded verifier."],
             )
         except Exception as exc:
+            if self.settings.require_api_services:
+                raise ServiceConfigurationError(f"LLM grounding verifier request failed: {type(exc).__name__}") from exc
             return GroundingCheck(
                 status=EvidenceStatus.partially_grounded,
                 supported_claims=[],

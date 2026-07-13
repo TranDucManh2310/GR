@@ -48,6 +48,17 @@ This project is now configured for external API services only. Keep
 `REQUIRE_API_SERVICES=true` and provide the required provider credentials
 before using chat, STT, multimodal, or indexing endpoints.
 
+In this product profile, model-backed techniques are API-key-only:
+LLM orchestration/answering, STT, translation, vision, dense embeddings,
+Qdrant hybrid retrieval, neural reranking, visual embeddings, and grounding
+verification must all be backed by configured provider credentials. Safety
+moderation, PHI redaction, and OCR/document-AI are also provider-backed in
+product mode through OpenAI Moderation and AWS health/document services. The backend
+reports missing keys through `GET /api/v1/status` and returns HTTP 503 for
+runtime endpoints instead of silently falling back to local model placeholders.
+Keep `USE_LLM_GROUNDING_VERIFIER=true`, `USE_NLI_GROUNDING_VERIFIER=false`, and
+`LOCAL_RERANKER_ENABLED=false` for this mode.
+
 ```powershell
 cd medical_voice_multimodal_agentic_rag
 .\scripts\dev.ps1
@@ -87,6 +98,14 @@ Production/API-service mode expects:
 ```env
 REQUIRE_API_SERVICES=true
 OPENAI_API_KEY=...
+SAFETY_PROVIDER=openai_moderation
+SAFETY_MODERATION_MODEL=omni-moderation-latest
+PHI_PROVIDER=aws_comprehend_medical
+PHI_CONFIDENCE_THRESHOLD=0.75
+DOCUMENT_AI_PROVIDER=aws_textract
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+AWS_REGION=us-east-1
 CHAT_MODEL=gpt-5.5
 STT_MODEL=gpt-4o-transcribe
 TRANSLATION_MODEL=gpt-5.5
@@ -144,6 +163,15 @@ retrieval. If `RERANKER_PROVIDER=auto`, Cohere is preferred when
 and OpenAI LLM reranking is used when only `OPENAI_API_KEY` is present. Do not
 send PHI-bearing snippets to external rerank providers unless your deployment
 has the appropriate data-use approval.
+
+Document ingest now has two external API gates before indexing:
+`DOCUMENT_AI_PROVIDER=aws_textract` can extract text from scanned/image-like
+documents when local parsing finds no embedded text, and
+`PHI_PROVIDER=aws_comprehend_medical` redacts detected PHI before the content is
+embedded or reranked. Regex PHI patterns remain as a small secondary guard, not
+as the product de-identification engine. Chunking, lexical/BM25-style scoring,
+MMR diversification, cache, and audit writing remain internal deterministic
+infrastructure unless you replace their storage/observability backend.
 
 STT, machine translation, and multimodal vision also run through API services:
 
@@ -278,7 +306,7 @@ medical_voice_multimodal_agentic_rag/
 - Retrieval builds medical-structure-aware parent-child chunks and indexes child chunks into Qdrant hybrid dense+sparse search. It preserves PDF page markers, clinical headings, drug-safety sections, dosage/table rows, and chunk metadata such as `section_type`, `clinical_tags`, `has_dosage`, and `chunk_role`. In production it uses OpenAI embeddings and Qdrant Cloud API services, then applies neural reranking plus medical MMR before answer generation.
 - Multimodal search now has two paths: `VISION_MODEL` extracts safe observations for text RAG, and the optional Voyage multimodal embedding API stores full-image plus tiled vectors for native image-vector search with late-interaction MaxSim. User chat images are searched against approved indexed assets but are not automatically stored.
 - Frontend is a JRWest-style three-panel workspace with sources, chat, citations, safety trace, upload, feedback, and STT-to-English input.
-- Product hardening includes admin-token protected document management, upload size/type limits, readiness checks, request IDs, security headers, and inspect/delete flows for indexed documents.
+- Product hardening includes admin-token protected document management, upload size/type limits, readiness checks, request IDs, security headers, external safety/PHI/OCR gates, and inspect/delete flows for indexed documents.
 - Docker packaging now uses API-service `.env` config for the backend and a static Nginx frontend image for product-style serving.
 - Conda environment `medical-agentic-rag` and frontend npm dependencies have been installed on this machine.
 
@@ -288,7 +316,8 @@ At this point the project is a product-ready MVP, not a regulated clinical
 device. Before a real deployment, complete these gates:
 
 1. Put real secrets in `backend/.env`, especially `OPENAI_API_KEY`,
-   `QDRANT_URL`, `QDRANT_API_KEY`, and a strong `ADMIN_TOKEN`.
+   `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `QDRANT_URL`,
+   `QDRANT_API_KEY`, and a strong `ADMIN_TOKEN`.
 2. Ingest the approved medical corpus and confirm `/api/v1/health/ready`
    returns `ready`.
 3. Run evaluation for groundedness, citation accuracy, medical-term STT errors,

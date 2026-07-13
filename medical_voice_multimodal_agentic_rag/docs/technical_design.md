@@ -127,6 +127,14 @@ Safety categories:
 - `diagnosis`: retrieve allowed, but no definitive diagnosis.
 - `normal`: normal evidence-grounded answer.
 
+In `REQUIRE_API_SERVICES=true` product mode, safety routing keeps the local
+medical rule set as a deterministic first pass, then calls
+`SAFETY_PROVIDER=openai_moderation` through `OPENAI_API_KEY`. External
+moderation flags such as self-harm escalate the request to a safety response and
+disable retrieval. If the moderation provider is missing or fails in product
+mode, chat and `/safety/triage` return a service configuration error instead of
+silently using only local rules.
+
 ## Medical STT
 
 Production mode uses API-backed STT:
@@ -178,13 +186,21 @@ Current prototype:
 - Preserves PDF page markers, clinical section headings, bullets, table-like rows, and dosage lines before fallback word-window splitting.
 - Production mode uses Qdrant Cloud hybrid dense+sparse retrieval, OpenAI embeddings, child chunks for search, and parent chunks for answer context.
 - Retrieval fetches more candidates than the final top-k, applies medical lexical scoring, optionally applies neural reranking, then applies MMR diversification before answer generation.
-- Upload/ingest writes new documents into the same index and the agent can cite them immediately.
+- Upload/ingest extracts text locally first, calls external Document AI/OCR when local extraction is empty, redacts PHI through an external provider, then writes documents into the same index so the agent can cite them immediately.
 
 API-service production settings:
 
 ```env
 REQUIRE_API_SERVICES=true
 OPENAI_API_KEY=...
+SAFETY_PROVIDER=openai_moderation
+SAFETY_MODERATION_MODEL=omni-moderation-latest
+PHI_PROVIDER=aws_comprehend_medical
+PHI_CONFIDENCE_THRESHOLD=0.75
+DOCUMENT_AI_PROVIDER=aws_textract
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+AWS_REGION=us-east-1
 EMBEDDING_PROVIDER=openai
 OPENAI_EMBEDDING_MODEL=text-embedding-3-large
 RETRIEVAL_BACKEND=qdrant_hybrid
@@ -219,6 +235,16 @@ VISUAL_MIN_SCORE=0.18
 When these keys are absent, `/api/v1/documents/index` returns
 `configuration_required` and does not silently fall back to local retrieval.
 
+Ingest-specific API services:
+
+- `PHI_PROVIDER=aws_comprehend_medical` calls Amazon Comprehend Medical
+  `DetectPHI` before embedding or reranking newly uploaded documents.
+- `DOCUMENT_AI_PROVIDER=aws_textract` calls AWS Textract when local PDF/text
+  parsing cannot extract text, which covers scanned forms and image-like
+  documents.
+- Regex PHI redaction remains as a secondary deterministic guard after the API
+  result; it is not the product de-identification engine.
+
 Production target:
 
 Metadata fields:
@@ -248,7 +274,7 @@ Current implementation:
 - Drug-safety sections such as dosage, contraindications, warnings, adverse reactions, and interactions target about 220-word parent chunks and 75-word child chunks.
 - Heading, paragraph, sentence, bullet, dosage, and table-row boundaries are preferred before fixed word windows.
 - Chunks carry medical metadata including `section_type`, `clinical_tags`, `has_table`, `has_dosage`, and `chunk_role`.
-- Reranking uses a provider chain: Cohere `rerank-v4.0-pro` when `COHERE_API_KEY` is configured, Voyage `rerank-2.5` when `VOYAGE_API_KEY` is configured, OpenAI `gpt-5.5` LLM reranking when only `OPENAI_API_KEY` is configured, optional local `BAAI/bge-reranker-v2-m3`, then medical lexical/MMR fallback.
+- In `REQUIRE_API_SERVICES=true` product mode, reranking uses only API-backed providers: Cohere `rerank-v4.0-pro` when `COHERE_API_KEY` is configured, Voyage `rerank-2.5` when `VOYAGE_API_KEY` is configured, or OpenAI `gpt-5.5` LLM reranking when only `OPENAI_API_KEY` is configured. Local BGE reranking is reserved for non-product development mode.
 - External rerank providers receive query text and candidate snippets, so PHI-bearing deployments require de-identification or a suitable data-use agreement.
 
 ## Local Dataset Layout
@@ -280,10 +306,11 @@ Every response should include:
 - `grounding.unsupported_claims`
 - `trace`
 
-`GroundingService` now prefers an LLM claim verifier when
-`USE_LLM_GROUNDING_VERIFIER=true`, can use a local NLI verifier when
-`USE_NLI_GROUNDING_VERIFIER=true`, and falls back to a lexical heuristic only
-when model verification is unavailable. Serious evaluation should still measure
+`GroundingService` uses the configured LLM API verifier in
+`REQUIRE_API_SERVICES=true` product mode. If the verifier is missing or the
+provider request fails, the runtime endpoint reports a service error instead of
+silently accepting a local verifier or heuristic result. Local NLI and lexical
+heuristics are reserved for non-product development experiments. Serious evaluation should still measure
 claim-level support, unsupported claims, citation correctness, and failure cases
 with a domain-reviewed test set.
 

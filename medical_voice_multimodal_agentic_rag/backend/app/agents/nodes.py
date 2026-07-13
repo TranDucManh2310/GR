@@ -1,16 +1,18 @@
-from app.agents.guardrails import assess_medical_safety, classify_clinical_intent
+from app.agents.guardrails import classify_clinical_intent
 from app.agents.state import MedicalAgentState
 from app.schemas import Citation, EvidenceStatus, QueryRewrite
 from app.services.grounding_service import GroundingService
 from app.services.llm_service import LLMService
 from app.services.medical_text_normalizer import MedicalTextNormalizer
 from app.services.runtime_services import retrieval_service
+from app.services.safety_triage_service import SafetyTriageService
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 
 normalizer = MedicalTextNormalizer()
 grounding_service = GroundingService()
 llm_service = LLMService()
+safety_triage_service = SafetyTriageService()
 
 
 def get_medical_orchestrator_prompt() -> str:
@@ -82,7 +84,7 @@ Quy tắc:
 
 
 async def safety_triage_node(state: MedicalAgentState) -> dict:
-    safety = assess_medical_safety(state["query"])
+    safety = await safety_triage_service.assess(state["query"])
     intent = classify_clinical_intent(
         state["query"],
         has_image=bool(state.get("trace", {}).get("has_image")),

@@ -15,7 +15,15 @@ class SettingsTest(unittest.TestCase):
         settings = Settings(_env_file=None)
 
         self.assertTrue(settings.require_api_services)
+        self.assertEqual(settings.retrieval_backend, "qdrant_hybrid")
         self.assertEqual(settings.embedding_provider, "openai")
+        self.assertTrue(settings.use_llm_grounding_verifier)
+        self.assertFalse(settings.use_nli_grounding_verifier)
+        self.assertFalse(settings.local_reranker_enabled)
+        self.assertEqual(settings.visual_embedding_provider, "voyage")
+        self.assertEqual(settings.safety_provider, "openai_moderation")
+        self.assertEqual(settings.phi_provider, "aws_comprehend_medical")
+        self.assertEqual(settings.document_ai_provider, "aws_textract")
 
 
 if __name__ == "__main__":

@@ -31,8 +31,10 @@ from app.services.audit_service import AuditLogService
 from app.services.cache_service import SemanticCacheService
 from app.services.document_service import DocumentService
 from app.services.ingest_service import IngestService
+from app.services.llm_service import LLMService
 from app.services.multimodal_service import MultimodalService
 from app.services.runtime_services import conversation_store, retrieval_service
+from app.services.safety_triage_service import SafetyTriageService
 from app.services.service_errors import ServiceConfigurationError
 from app.services.stt_service import SpeechToTextService
 from app.services.visual_search_service import VisualSearchService
@@ -49,8 +51,9 @@ stt_service = SpeechToTextService()
 ingest_service = IngestService(retrieval_service=retrieval_service)
 visual_search_service = VisualSearchService()
 multimodal_service = MultimodalService(agent=agent, visual_search_service=visual_search_service)
+safety_triage_service = SafetyTriageService()
 
-ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json", ".html", ".htm"}
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json", ".html", ".htm", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
 ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4"}
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
@@ -109,9 +112,10 @@ def _provider_error_detail(exc: Exception) -> str:
 
 def _missing_llm_config() -> list[str]:
     provider = settings.llm_provider.lower().strip()
+    missing: list[str]
     if provider == "openai":
-        return [] if settings.openai_api_key else ["OPENAI_API_KEY"]
-    if provider == "azure_openai":
+        missing = [] if settings.openai_api_key else ["OPENAI_API_KEY"]
+    elif provider == "azure_openai":
         missing = []
         if not settings.azure_openai_endpoint:
             missing.append("AZURE_OPENAI_ENDPOINT")
@@ -119,14 +123,18 @@ def _missing_llm_config() -> list[str]:
             missing.append("AZURE_OPENAI_API_KEY")
         if not settings.azure_openai_chat_deployment:
             missing.append("AZURE_OPENAI_CHAT_DEPLOYMENT")
-        return missing
-    if provider == "anthropic":
-        return [] if settings.anthropic_api_key else ["ANTHROPIC_API_KEY"]
-    if provider == "gemini":
-        return [] if settings.gemini_api_key else ["GEMINI_API_KEY"]
-    if provider == "mistral":
-        return [] if settings.mistral_api_key else ["MISTRAL_API_KEY"]
-    return [f"UNSUPPORTED_LLM_PROVIDER:{settings.llm_provider}"]
+    elif provider == "anthropic":
+        missing = [] if settings.anthropic_api_key else ["ANTHROPIC_API_KEY"]
+    elif provider == "gemini":
+        missing = [] if settings.gemini_api_key else ["GEMINI_API_KEY"]
+    elif provider == "mistral":
+        missing = [] if settings.mistral_api_key else ["MISTRAL_API_KEY"]
+    else:
+        return [f"UNSUPPORTED_LLM_PROVIDER:{settings.llm_provider}"]
+
+    if not missing and not LLMService().is_configured():
+        missing.append(f"{provider.upper()}_LLM_CLIENT_UNAVAILABLE")
+    return missing
 
 
 def _missing_stt_config() -> list[str]:
@@ -234,12 +242,24 @@ def _missing_visual_search_config() -> list[str]:
     return [f"UNSUPPORTED_VISUAL_EMBEDDING_PROVIDER:{settings.visual_embedding_provider}"]
 
 
+def _missing_safety_config() -> list[str]:
+    return safety_triage_service.missing_config()
+
+
+def _missing_phi_config() -> list[str]:
+    return ingest_service.phi_filter.missing_config()
+
+
+def _missing_document_ai_config() -> list[str]:
+    return ingest_service.document_ai.missing_config()
+
+
 def _missing_reranker_config() -> list[str]:
     if not settings.neural_reranking_enabled:
         return []
     provider = settings.reranker_provider.lower().strip()
     if provider in {"none", "off", "disabled"}:
-        return []
+        return ["API_RERANKER_PROVIDER_REQUIRED"] if settings.require_api_services else []
     if provider == "auto":
         if settings.cohere_api_key or settings.voyage_api_key or settings.openai_api_key:
             return []
@@ -253,8 +273,42 @@ def _missing_reranker_config() -> list[str]:
     return [f"UNSUPPORTED_RERANKER_PROVIDER:{settings.reranker_provider}"]
 
 
+def _missing_product_api_profile_config() -> list[str]:
+    if not settings.require_api_services:
+        return []
+
+    missing: list[str] = []
+    if settings.retrieval_backend != "qdrant_hybrid":
+        missing.append("RETRIEVAL_BACKEND=qdrant_hybrid")
+    if settings.local_reranker_enabled:
+        missing.append("LOCAL_RERANKER_ENABLED=false")
+    if settings.use_nli_grounding_verifier:
+        missing.append("USE_NLI_GROUNDING_VERIFIER=false")
+    if not settings.use_llm_grounding_verifier:
+        missing.append("USE_LLM_GROUNDING_VERIFIER=true")
+    if settings.llm_provider.lower().strip() in {"local", "none", "disabled"}:
+        missing.append("API_LLM_PROVIDER_REQUIRED")
+    if settings.stt_provider.lower().strip() in {"local", "none", "disabled"}:
+        missing.append("API_STT_PROVIDER_REQUIRED")
+    if settings.translation_provider.lower().strip() in {"local", "none", "disabled"}:
+        missing.append("API_TRANSLATION_PROVIDER_REQUIRED")
+    if settings.vision_provider.lower().strip() in {"local", "none", "disabled"}:
+        missing.append("API_VISION_PROVIDER_REQUIRED")
+    if settings.embedding_provider.lower().strip() in {"local", "huggingface", "sentence_transformers"}:
+        missing.append("API_EMBEDDING_PROVIDER_REQUIRED")
+    if settings.neural_reranking_enabled and settings.reranker_provider.lower().strip() in {"local", "local_bge", "bge"}:
+        missing.append("API_RERANKER_PROVIDER_REQUIRED")
+    return missing
+
+
 def _missing_chat_config(*, include_vision: bool = False, include_visual_search: bool = False) -> list[str]:
-    missing = [*_missing_llm_config(), *_missing_retrieval_config(), *_missing_reranker_config()]
+    missing = [
+        *_missing_product_api_profile_config(),
+        *_missing_safety_config(),
+        *_missing_llm_config(),
+        *_missing_retrieval_config(),
+        *_missing_reranker_config(),
+    ]
     if include_vision:
         missing.extend(_missing_vision_config())
     if include_visual_search:
@@ -262,8 +316,21 @@ def _missing_chat_config(*, include_vision: bool = False, include_visual_search:
     return sorted(set(missing))
 
 
+def _missing_ingest_config() -> list[str]:
+    missing = [
+        *_missing_retrieval_config(),
+        *_missing_phi_config(),
+        *_missing_document_ai_config(),
+    ]
+    return sorted(set(missing))
+
+
 def _missing_api_service_config() -> list[str]:
     missing = [
+        *_missing_product_api_profile_config(),
+        *_missing_safety_config(),
+        *_missing_phi_config(),
+        *_missing_document_ai_config(),
         *_missing_llm_config(),
         *_missing_stt_config(),
         *_missing_translation_config(),
@@ -312,6 +379,7 @@ async def agent_status() -> dict[str, object]:
     return {
         "status": "ready" if not missing else "configuration_required",
         "agent": "Medical Agentic RAG v1",
+        "product_profile": "api_key_only" if settings.require_api_services else "local_development_allowed",
         "requires_api_services": settings.require_api_services,
         "openai_configured": bool(settings.openai_api_key),
         "qdrant_configured": bool(settings.qdrant_url),
@@ -320,6 +388,9 @@ async def agent_status() -> dict[str, object]:
         "translation_model": settings.translation_model,
         "vision_model": settings.vision_model,
         "chat_model": settings.chat_model,
+        "safety": safety_triage_service.diagnostics(),
+        "phi_redaction": ingest_service.phi_filter.diagnostics(),
+        "document_ai": ingest_service.document_ai.diagnostics(),
         "embedding_provider": settings.embedding_provider,
         "openai_embedding_model": settings.openai_embedding_model,
         "neural_reranking_enabled": settings.neural_reranking_enabled,
@@ -367,11 +438,15 @@ async def index_status() -> dict:
     services_ready = not missing
     return {
         "status": "ready" if stats.get("qdrant_status") == "ready" and services_ready else "configuration_required",
+        "product_profile": "api_key_only" if settings.require_api_services else "local_development_allowed",
         "requires_api_services": settings.require_api_services,
         "openai_configured": bool(settings.openai_api_key),
         "qdrant_configured": bool(settings.qdrant_url),
         "missing": missing,
         "llm_tool_calling_enabled": settings.use_llm_tool_calling and bool(settings.openai_api_key),
+        "safety": safety_triage_service.diagnostics(),
+        "phi_redaction": ingest_service.phi_filter.diagnostics(),
+        "document_ai": ingest_service.document_ai.diagnostics(),
         "reranker": retrieval_service.reranker_service.diagnostics(),
         "visual_search": visual_search_service.diagnostics(),
         "stats": stats,
@@ -380,7 +455,11 @@ async def index_status() -> dict:
 
 @router.post("/safety/triage")
 async def safety_triage(request: ChatRequest) -> dict:
-    return assess_medical_safety(request.message).model_dump(mode="json")
+    _require_runtime_services("Safety triage", _missing_safety_config())
+    try:
+        return (await safety_triage_service.assess(request.message)).model_dump(mode="json")
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/documents/rebuild_index")
@@ -532,7 +611,11 @@ async def chat(request: ChatRequest) -> ChatResponse:
         request.message,
         response.answer,
     )
-    cache_id = cache_service.add(request.message, request.source_filter, response) if allow_cache else None
+    cache_id = (
+        cache_service.add(request.message, request.source_filter, response)
+        if allow_cache and response.safety_category.value == "normal"
+        else None
+    )
     response.id = cache_id
     audit_service.write_event(
         "chat_answer",
@@ -729,13 +812,16 @@ async def ingest_document(
     authorization: str | None = Header(None),
 ) -> IngestResponse:
     _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
-    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
+    _require_runtime_services("Document ingest", _missing_ingest_config())
     content = await _read_upload(
         file,
         max_mb=settings.max_document_upload_mb,
         allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
     )
-    response = await ingest_service.ingest(content, filename=file.filename or "document")
+    try:
+        response = await ingest_service.ingest(content, filename=file.filename or "document")
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     audit_service.write_event(
         "document_ingest",
         {
@@ -753,7 +839,7 @@ async def ingest_session_document(
     file: UploadFile = File(...),
     conversation_id: str = Form(...),
 ) -> IngestResponse:
-    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
+    _require_runtime_services("Document ingest", _missing_ingest_config())
     content = await _read_upload(
         file,
         max_mb=settings.max_document_upload_mb,
@@ -763,18 +849,21 @@ async def ingest_session_document(
     session_key = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()[:12]
     digest = hashlib.sha256(content + filename.encode("utf-8")).hexdigest()[:16]
     source_name = f"Session: {filename}"
-    response = await ingest_service.ingest(
-        content,
-        filename=filename,
-        document_id=f"session-{session_key}-{digest}",
-        source_name=source_name,
-        metadata={
-            "session_id": conversation_id,
-            "temporary_session_document": True,
-            "section_prefix": source_name,
-            "original_filename": filename,
-        },
-    )
+    try:
+        response = await ingest_service.ingest(
+            content,
+            filename=filename,
+            document_id=f"session-{session_key}-{digest}",
+            source_name=source_name,
+            metadata={
+                "session_id": conversation_id,
+                "temporary_session_document": True,
+                "section_prefix": source_name,
+                "original_filename": filename,
+            },
+        )
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     audit_service.write_event(
         "session_document_ingest",
         {
@@ -815,13 +904,16 @@ async def jrwest_compatible_upload(
     authorization: str | None = Header(None),
 ) -> IngestResponse:
     _require_admin(admin_token or _admin_token_from_header(x_admin_token, authorization))
-    _require_runtime_services("Retrieval indexing", _missing_retrieval_config())
+    _require_runtime_services("Document ingest", _missing_ingest_config())
     content = await _read_upload(
         file,
         max_mb=settings.max_document_upload_mb,
         allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
     )
-    response = await ingest_service.ingest(content, filename=file.filename or "document")
+    try:
+        response = await ingest_service.ingest(content, filename=file.filename or "document")
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     audit_service.write_event(
         "document_ingest",
         {

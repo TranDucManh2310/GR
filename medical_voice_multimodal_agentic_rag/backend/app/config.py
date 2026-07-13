@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     voyage_embedding_model: str = "voyage-3-large"
     google_embedding_model: str = "models/text-embedding-004"
     mistral_embedding_model: str = "mistral-embed"
+    safety_provider: str = "openai_moderation"
+    safety_moderation_model: str = "omni-moderation-latest"
+    phi_provider: str = "aws_comprehend_medical"
+    phi_confidence_threshold: float = 0.75
+    document_ai_provider: str = "aws_textract"
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_session_token: str = ""
+    aws_region: str = "us-east-1"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     retrieval_backend: str = "qdrant_hybrid"
     require_api_services: bool = True

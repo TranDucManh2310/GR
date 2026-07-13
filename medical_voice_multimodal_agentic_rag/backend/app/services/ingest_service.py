@@ -5,11 +5,13 @@ from pathlib import Path
 from typing import Any
 
 from app.schemas import IngestResponse, SourceType
+from app.services.document_ai_service import DocumentAIService
 from app.services.phi_filter_service import PhiFilterService
 from app.services.retrieval_service import RetrievalService
 
 try:
     import pypdf
+
     _PYPDF_AVAILABLE = True
 except ImportError:
     _PYPDF_AVAILABLE = False
@@ -19,6 +21,7 @@ class IngestService:
     def __init__(self, retrieval_service: RetrievalService | None = None):
         self.retrieval_service = retrieval_service or RetrievalService()
         self.phi_filter = PhiFilterService()
+        self.document_ai = DocumentAIService()
 
     async def ingest(
         self,
@@ -33,7 +36,7 @@ class IngestService:
         source_name = source_name or filename
         metadata = {"filename": filename, "sha256_16": digest, **(metadata or {})}
         source_type = self._infer_source_type(filename)
-        text, decode_warnings = self._decode_document(content, filename)
+        text, decode_warnings = await self._decode_document(content, filename)
         warnings = list(decode_warnings)
 
         if not text.strip():
@@ -45,14 +48,12 @@ class IngestService:
                 source_type=source_type,
                 warnings=[
                     *warnings,
-                    "Không tìm thấy văn bản có thể trích xuất. "
-                    "Với PDF scan, cần cài thêm 'pypdf' và tesseract OCR.",
+                    "No extractable text was found. For scanned PDFs/images, enable DOCUMENT_AI_PROVIDER.",
                 ],
             )
 
-        redacted_text = self.phi_filter.redact(text)
-        if redacted_text != text:
-            warnings.append("Đã ẩn thông tin định danh cá nhân tiềm năng trước khi lập chỉ mục.")
+        redacted_text, phi_warnings = await self.phi_filter.redact_for_ingest(text)
+        warnings.extend(phi_warnings)
 
         chunks_indexed = self.retrieval_service.add_document(
             document_id=document_id,
@@ -70,7 +71,16 @@ class IngestService:
             warnings=warnings,
         )
 
-    def _decode_document(self, content: bytes, filename: str) -> tuple[str, list[str]]:
+    async def _decode_document(self, content: bytes, filename: str) -> tuple[str, list[str]]:
+        text, warnings = self._decode_document_local(content, filename)
+        if text.strip() or not self.document_ai.enabled():
+            return text, warnings
+
+        ai_text, ai_warnings = await self.document_ai.extract_text(content, filename)
+        warnings.extend(ai_warnings)
+        return ai_text, warnings
+
+    def _decode_document_local(self, content: bytes, filename: str) -> tuple[str, list[str]]:
         extension = Path(filename).suffix.lower()
         warnings: list[str] = []
 
@@ -79,7 +89,6 @@ class IngestService:
             warnings.extend(pdf_warnings)
             if text.strip():
                 return text, warnings
-            # Fall through to text decode attempt if PDF extraction failed
 
         for encoding in ("utf-8", "utf-8-sig", "latin-1"):
             try:
@@ -98,13 +107,11 @@ class IngestService:
     def _extract_pdf(self, content: bytes) -> tuple[str, list[str]]:
         warnings: list[str] = []
         if not _PYPDF_AVAILABLE:
-            warnings.append(
-                "pypdf chưa được cài đặt — không thể trích xuất PDF. "
-                "Chạy: pip install pypdf"
-            )
+            warnings.append("pypdf is not installed; local PDF text extraction is unavailable.")
             return "", warnings
 
         import io
+
         try:
             reader = pypdf.PdfReader(io.BytesIO(content))
             pages: list[str] = []
@@ -114,13 +121,10 @@ class IngestService:
                     pages.append(f"[PAGE {page_number}]\n{page_text.strip()}")
             text = "\n\n".join(pages)
             if not text.strip():
-                warnings.append(
-                    "PDF không chứa text nhúng (có thể là scan). "
-                    "Cần OCR pipeline (Tesseract/Google Vision) để trích xuất."
-                )
+                warnings.append("PDF has no embedded text; external Document AI/OCR may be needed.")
             return text, warnings
         except Exception as exc:
-            warnings.append(f"Lỗi đọc PDF: {type(exc).__name__}: {exc}")
+            warnings.append(f"PDF read failed: {type(exc).__name__}: {exc}")
             return "", warnings
 
     def _strip_binary_noise(self, text: str) -> str:
@@ -139,7 +143,7 @@ class IngestService:
 
     def _infer_source_type(self, filename: str) -> SourceType:
         name = filename.lower()
-        if any(kw in name for kw in ("guideline", "phac-do", "protocol", "huong-dan", "hướng-dẫn")):
+        if any(kw in name for kw in ("guideline", "phac-do", "protocol", "huong-dan", "huong-dan")):
             return SourceType.guideline
         if any(kw in name for kw in ("radiology", "xray", "x-quang", "ct-scan", "mri")):
             return SourceType.radiology_report

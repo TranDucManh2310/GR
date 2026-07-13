@@ -368,13 +368,9 @@ class MedicalLexicalIndexService:
     def stats(self) -> dict[str, Any]:
         stats = dict(self.load_or_build()["stats"])
         if self.settings.require_api_services:
-            missing: list[str] = []
-            if not self.settings.openai_api_key:
-                missing.append("OPENAI_API_KEY")
-            if not self.settings.qdrant_url:
-                missing.append("QDRANT_URL")
-            if missing:
-                stats["qdrant_status"] = f"missing_api_service_config:{','.join(missing)}"
+            validation_error = self._qdrant_service._validate_api_service_config()
+            if validation_error:
+                stats["qdrant_status"] = validation_error
                 stats["qdrant_mode"] = "qdrant_cloud_required"
                 stats["embedding_provider"] = self.settings.embedding_provider
         return stats

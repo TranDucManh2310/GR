@@ -1083,55 +1083,6 @@ function RagPage({ state }: { state: AppState }) {
     if (event.key === "Enter") void state.sendChat();
   }
 
-<<<<<<< HEAD
-  const queryComposer = (
-    <>
-      <Card>
-        <CardContent className="p-4 sm:p-6">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                value={state.query}
-                onChange={(event) => state.setQuery(event.target.value)}
-                onKeyDown={handleQueryKeyDown}
-                placeholder="Enter a clinical question..."
-                className="w-full rounded-lg border border-input bg-background py-3 pl-11 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-            <Button onClick={state.sendChat} disabled={!state.query.trim() || state.isLoading} className="h-auto w-full px-6 sm:w-auto">
-              {state.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {state.isLoading ? "Running" : "Search"}
-            </Button>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
-            <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-dashed bg-background px-3 py-2 text-sm text-muted-foreground hover:border-primary/50 hover:text-primary">
-              <Image className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{state.imageFile?.name || "Attach medical image or document screenshot"}</span>
-              <input className="hidden" type="file" accept="image/*" onChange={state.handleImageChange} />
-            </label>
-            {state.imageFile && (
-              <Button variant="outline" onClick={state.clearImage} className="h-12 sm:w-12">
-                <X className="h-4 w-4" />
-                <span className="sm:hidden">Remove image</span>
-              </Button>
-            )}
-          </div>
-          {state.imagePreviewUrl && (
-            <div className="mt-3 overflow-hidden rounded-lg border bg-muted/30">
-              <img src={state.imagePreviewUrl} alt="Attached medical input preview" className="max-h-56 w-full object-contain" />
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      <div className="flex flex-wrap justify-center gap-2">
-        {EXAMPLE_QUESTIONS.map((question) => <Button key={question} variant="outline" size="sm" onClick={() => state.setQuery(question)}>{question}</Button>)}
-      </div>
-    </>
-  );
-
-=======
->>>>>>> 0f3d2b0 ( update agent loop)
   return (
     <main className="container px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-16">
       <PageHeading eyebrow="Medical multimodal retrieval" title="Medical Agentic Search">
@@ -1295,7 +1246,6 @@ function RagPage({ state }: { state: AppState }) {
             ))}
             {state.isLoading && <div className="rounded-xl border bg-surface p-4 text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Agent is analyzing documents and checking safety...</div>}
           </div>
-          <div className="mt-6 space-y-4">{queryComposer}</div>
         </section>
         <aside className="lg:col-span-3">
           <Card className="lg:sticky lg:top-20">

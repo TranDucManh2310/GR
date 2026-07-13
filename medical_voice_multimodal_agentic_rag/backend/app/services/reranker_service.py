@@ -5,6 +5,7 @@ import httpx
 from openai import OpenAI
 
 from app.config import get_settings
+from app.services.service_errors import ServiceConfigurationError
 
 
 class NeuralRerankerService:
@@ -39,6 +40,8 @@ class NeuralRerankerService:
 
         provider = self._active_provider()
         if provider == "none":
+            if self.settings.require_api_services:
+                raise ServiceConfigurationError("API reranker is required when REQUIRE_API_SERVICES=true.")
             return candidates
 
         pool_size = min(len(candidates), max(limit, self.settings.reranker_max_candidates))
@@ -59,6 +62,8 @@ class NeuralRerankerService:
             else:
                 return candidates
         except Exception as exc:
+            if self.settings.require_api_services:
+                raise ServiceConfigurationError(f"API reranker request failed: {type(exc).__name__}") from exc
             fallback = [dict(candidate) for candidate in candidates]
             for item in fallback[:limit]:
                 item["reranker_provider"] = provider
