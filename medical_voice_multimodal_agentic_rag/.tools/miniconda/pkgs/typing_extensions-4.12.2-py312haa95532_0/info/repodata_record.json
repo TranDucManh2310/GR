@@ -1,0 +1,22 @@
+{
+  "arch": "x86_64",
+  "build": "py312haa95532_0",
+  "build_number": 0,
+  "channel": "https://repo.anaconda.com/pkgs/main",
+  "constrains": [],
+  "depends": [
+    "python >=3.12,<3.13.0a0"
+  ],
+  "fn": "typing_extensions-4.12.2-py312haa95532_0.conda",
+  "license": "PSF-2.0",
+  "license_family": "PSF",
+  "md5": "aec6aa2ca5e11f9ca6c521536990d951",
+  "name": "typing_extensions",
+  "platform": "win32",
+  "sha256": "011f500afe517d721e22b3112b94a7daab1b742ff458ffec5472d816fe58752c",
+  "size": 81674,
+  "subdir": "win-64",
+  "timestamp": 1734715132000,
+  "url": "https://repo.anaconda.com/pkgs/main/win-64/typing_extensions-4.12.2-py312haa95532_0.conda",
+  "version": "4.12.2"
+}

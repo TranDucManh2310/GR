@@ -1,0 +1,25 @@
+{
+  "arch": "x86_64",
+  "build": "py312hfc267ef_0",
+  "build_number": 0,
+  "channel": "https://repo.anaconda.com/pkgs/main",
+  "constrains": [
+    "ipywidgets >=6"
+  ],
+  "depends": [
+    "colorama",
+    "python >=3.12,<3.13.0a0"
+  ],
+  "fn": "tqdm-4.67.1-py312hfc267ef_0.conda",
+  "license": "MPL-2.0 AND MIT",
+  "license_family": "MOZILLA",
+  "md5": "41093c901c05c8fbb7dea23796418ece",
+  "name": "tqdm",
+  "platform": "win32",
+  "sha256": "0f818feac7908450111d0b68a2143f648a908d2526e32acf421a9a451e6e1a3c",
+  "size": 191376,
+  "subdir": "win-64",
+  "timestamp": 1738946245000,
+  "url": "https://repo.anaconda.com/pkgs/main/win-64/tqdm-4.67.1-py312hfc267ef_0.conda",
+  "version": "4.67.1"
+}

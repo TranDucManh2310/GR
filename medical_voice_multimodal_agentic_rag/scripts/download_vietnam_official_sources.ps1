@@ -1,16 +1,39 @@
 param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
-    [int]$MaxDownloadsPerSource = 80,
-    [int]$MaxPagesPerSource = 80,
+    [string]$SourceCatalog = "",
+    [ValidateSet("Vietnam", "International", "All")]
+    [string]$Scope = "Vietnam",
+    [string[]]$SourceIds = @(),
+    [int]$MaxDownloadsPerSource = 120,
+    [int]$MaxPagesPerSource = 100,
     [int]$MaxDepth = 2,
-    [switch]$IncludeHtmlPages
+    [int]$DelayMs = 0,
+    [int]$Retries = 2,
+    [switch]$IncludeHtmlPages,
+    [switch]$DryRun,
+    [switch]$IgnoreRobots,
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-$rawRoot = Join-Path $ProjectRoot "data\raw\vietnam_official"
-$summaryPath = Join-Path $ProjectRoot "data\vietnam_official_downloaded.md"
-$userAgent = "medical-agentic-rag-vietnam-official-corpus/1.0"
+if (-not $SourceCatalog) {
+    $SourceCatalog = Join-Path $ProjectRoot "data\trusted_medical_sources.json"
+}
+if (-not (Test-Path -LiteralPath $SourceCatalog)) {
+    throw "Source catalog does not exist: $SourceCatalog"
+}
+
+$catalog = Get-Content -Raw -LiteralPath $SourceCatalog | ConvertFrom-Json
+$SourceIds = @($SourceIds | ForEach-Object { ([string]$_).Split(",") } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($DelayMs -le 0) {
+    $DelayMs = [int]$catalog.policy.default_delay_ms
+}
+$userAgent = [string]$catalog.policy.user_agent
+$rawRoot = Join-Path $ProjectRoot "data\raw\trusted_medical"
+$summaryPath = Join-Path $ProjectRoot "data\trusted_medical_downloaded.md"
+$globalManifestPath = Join-Path $rawRoot "crawl_manifest.csv"
+$robotsCache = @{}
 
 function New-Dir([string]$Path) {
     New-Item -ItemType Directory -Force -Path $Path | Out-Null
@@ -21,258 +44,306 @@ function Safe-FileName([string]$Value) {
     $safe = $decoded -replace "https?://", ""
     $safe = $safe -replace "[^A-Za-z0-9._-]+", "-"
     $safe = $safe.Trim("-")
-    if ([string]::IsNullOrWhiteSpace($safe)) {
-        $safe = "document"
-    }
-    if ($safe.Length -gt 170) {
-        $safe = $safe.Substring($safe.Length - 170)
+    if ([string]::IsNullOrWhiteSpace($safe)) { $safe = "document" }
+    # Keep the complete path below the legacy Windows MAX_PATH limit. Preserve
+    # a readable suffix and add a stable URL hash to prevent collisions.
+    if ($safe.Length -gt 80) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $hashBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Value))
+            $shortHash = ([BitConverter]::ToString($hashBytes) -replace '-', '').Substring(0, 12).ToLowerInvariant()
+        } finally {
+            $sha.Dispose()
+        }
+        $safe = "$shortHash-$($safe.Substring($safe.Length - 64))"
     }
     return $safe
 }
 
-function Resolve-Link([string]$BaseUrl, [string]$Href) {
-    if ([string]::IsNullOrWhiteSpace($Href)) {
-        return $null
-    }
-    if ($Href.StartsWith("#") -or $Href.StartsWith("mailto:") -or $Href.StartsWith("tel:") -or $Href.StartsWith("javascript:")) {
+function Get-CanonicalUrl([string]$BaseUrl, [string]$Href) {
+    if ([string]::IsNullOrWhiteSpace($Href) -or $Href -match '^(#|mailto:|tel:|javascript:|data:)') {
         return $null
     }
     try {
-        $base = [System.Uri]::new($BaseUrl)
-        return ([System.Uri]::new($base, $Href)).AbsoluteUri.Split("#")[0]
+        $absolute = [System.Uri]::new([System.Uri]::new($BaseUrl), $Href)
+        $builder = [System.UriBuilder]::new($absolute)
+        $builder.Fragment = ""
+        if ($builder.Query) {
+            $kept = @($builder.Query.TrimStart("?").Split("&") | Where-Object {
+                $_ -and $_ -notmatch '^(utm_|fbclid=|gclid=|mc_)'
+            })
+            $builder.Query = $kept -join "&"
+        }
+        return $builder.Uri.AbsoluteUri.TrimEnd("/")
     } catch {
         return $null
     }
 }
 
 function Get-HostName([string]$Url) {
-    try {
-        return ([System.Uri]::new($Url)).Host.ToLowerInvariant()
-    } catch {
-        return ""
-    }
+    try { return ([System.Uri]::new($Url)).Host.ToLowerInvariant() } catch { return "" }
 }
 
-function Is-DocumentUrl([string]$Url) {
-    try {
-        $path = ([System.Uri]::new($Url)).AbsolutePath.ToLowerInvariant()
-        return $path -match '\.(pdf|doc|docx|xls|xlsx|ppt|pptx)$'
-    } catch {
-        return $false
-    }
-}
-
-function Is-HtmlUrl([string]$Url) {
-    try {
-        $path = ([System.Uri]::new($Url)).AbsolutePath.ToLowerInvariant()
-        return ($path -notmatch '\.[a-z0-9]{2,5}$') -or ($path -match '\.(html|htm)$')
-    } catch {
-        return $false
-    }
-}
-
-function Is-RelevantPage([string]$Url, [string[]]$Filters) {
-    if ($Filters.Count -eq 0) {
-        return $true
-    }
-    $lower = [System.Uri]::UnescapeDataString($Url).ToLowerInvariant()
-    foreach ($filter in $Filters) {
-        if ($lower.Contains($filter.ToLowerInvariant())) {
-            return $true
-        }
+function Test-AllowedHost([string]$Url, [object[]]$Hosts) {
+    $hostName = Get-HostName $Url
+    foreach ($allowed in $Hosts) {
+        $allowedText = ([string]$allowed).ToLowerInvariant()
+        if ($hostName -eq $allowedText) { return $true }
     }
     return $false
 }
 
-function Save-Url([string]$Url, [string]$OutFile) {
-    if (Test-Path $OutFile) {
-        return @{ Status = "exists"; Bytes = (Get-Item -LiteralPath $OutFile).Length }
+function Test-DocumentUrl([string]$Url) {
+    try {
+        return ([System.Uri]::new($Url)).AbsolutePath.ToLowerInvariant() -match '\.(pdf|doc|docx|xls|xlsx|ppt|pptx|xml|zip)$'
+    } catch { return $false }
+}
+
+function Test-HtmlUrl([string]$Url) {
+    try {
+        $path = ([System.Uri]::new($Url)).AbsolutePath.ToLowerInvariant()
+        return ($path -notmatch '\.[a-z0-9]{2,5}$') -or ($path -match '\.(html|htm|aspx?)$')
+    } catch { return $false }
+}
+
+function Contains-Any([string]$Text, [object[]]$Terms) {
+    $lower = [System.Uri]::UnescapeDataString($Text).ToLowerInvariant()
+    foreach ($term in $Terms) {
+        if ($lower.Contains(([string]$term).ToLowerInvariant())) { return $true }
+    }
+    return $false
+}
+
+function Test-RelevantUrl([string]$Url, [object[]]$IncludeTerms, [object[]]$ExcludeTerms) {
+    if (Contains-Any $Url $ExcludeTerms) { return $false }
+    if (@($IncludeTerms).Count -eq 0) { return $true }
+    return Contains-Any $Url $IncludeTerms
+}
+
+function Get-RobotsRules([string]$Url) {
+    $hostName = Get-HostName $Url
+    if ($robotsCache.ContainsKey($hostName)) { return $robotsCache[$hostName] }
+    $rules = New-Object System.Collections.Generic.List[string]
+    if ($IgnoreRobots) {
+        $robotsCache[$hostName] = $rules
+        return $rules
     }
     try {
-        Invoke-WebRequest -Uri $Url -OutFile $OutFile -Headers @{ "User-Agent" = $userAgent } -TimeoutSec 90
-        return @{ Status = "downloaded"; Bytes = (Get-Item -LiteralPath $OutFile).Length }
+        $robotsUrl = ([System.Uri]::new($Url)).GetLeftPart([System.UriPartial]::Authority) + "/robots.txt"
+        $response = Invoke-WebRequest -UseBasicParsing -Uri $robotsUrl -Headers @{ "User-Agent" = $userAgent } -TimeoutSec 30
+        $applies = $false
+        foreach ($line in ($response.Content -split "`n")) {
+            $clean = ($line -replace '#.*$', '').Trim()
+            if ($clean -match '(?i)^user-agent\s*:\s*(.+)$') {
+                $applies = $Matches[1].Trim() -eq "*"
+            } elseif ($applies -and $clean -match '(?i)^disallow\s*:\s*(.*)$') {
+                $path = $Matches[1].Trim()
+                if ($path) { $rules.Add($path) }
+            }
+        }
     } catch {
-        return @{ Status = "failed:$($_.Exception.GetType().Name)"; Bytes = 0 }
+        Write-Warning "Could not read robots.txt for $hostName; continuing with conservative rate limit."
+    }
+    $robotsCache[$hostName] = $rules
+    return $rules
+}
+
+function Test-RobotsAllowed([string]$Url) {
+    if ($IgnoreRobots) { return $true }
+    $path = ([System.Uri]::new($Url)).PathAndQuery
+    foreach ($rule in (Get-RobotsRules $Url)) {
+        if ($rule -eq "/" -or $path.StartsWith([string]$rule, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Invoke-CrawlRequest([string]$Url, [string]$OutFile = "") {
+    if (-not (Test-RobotsAllowed $Url)) {
+        return @{ Status = "robots_disallowed"; Response = $null; Error = "robots.txt disallow" }
+    }
+    for ($attempt = 0; $attempt -le $Retries; $attempt++) {
+        try {
+            Start-Sleep -Milliseconds $DelayMs
+            $params = @{
+                UseBasicParsing = $true
+                Uri = $Url
+                Headers = @{ "User-Agent" = $userAgent; "Accept-Language" = "vi,en;q=0.8" }
+                TimeoutSec = 90
+                MaximumRedirection = 8
+            }
+            if ($OutFile) { $params.OutFile = $OutFile }
+            $response = Invoke-WebRequest @params
+            return @{ Status = "downloaded"; Response = $response; Error = "" }
+        } catch {
+            if ($attempt -ge $Retries) {
+                return @{ Status = "failed"; Response = $null; Error = $_.Exception.Message }
+            }
+            Start-Sleep -Milliseconds ([Math]::Min(10000, $DelayMs * [Math]::Pow(2, $attempt + 1)))
+        }
     }
 }
 
-function Find-Links([string]$Html, [string]$BaseUrl, [string[]]$AllowedHosts) {
+function Find-Links([string]$Html, [string]$BaseUrl, [object[]]$AllowedHosts) {
     $links = New-Object System.Collections.Generic.List[string]
-    $matches = [regex]::Matches($Html, '(?i)\b(?:href|src)=["'']([^"'']+)["'']')
-    foreach ($match in $matches) {
-        $resolved = Resolve-Link $BaseUrl $match.Groups[1].Value
-        if ($null -eq $resolved) {
-            continue
-        }
-        $linkHost = Get-HostName $resolved
-        if ($AllowedHosts -notcontains $linkHost) {
-            continue
-        }
-        $links.Add($resolved)
+    foreach ($match in [regex]::Matches($Html, '(?i)\b(?:href|src)=["'']([^"'']+)["'']')) {
+        $resolved = Get-CanonicalUrl $BaseUrl $match.Groups[1].Value
+        if ($resolved -and (Test-AllowedHost $resolved $AllowedHosts)) { $links.Add($resolved) }
     }
-    return $links | Sort-Object -Unique
+    return @($links | Sort-Object -Unique)
+}
+
+function Get-Extension([string]$Url, [string]$ContentType) {
+    $extension = [System.IO.Path]::GetExtension(([System.Uri]::new($Url)).AbsolutePath).ToLowerInvariant()
+    if ($extension -match '^\.(pdf|doc|docx|xls|xlsx|ppt|pptx|xml|zip|html|htm)$') { return $extension }
+    if ($ContentType -match 'pdf') { return ".pdf" }
+    if ($ContentType -match 'wordprocessingml') { return ".docx" }
+    if ($ContentType -match 'spreadsheetml') { return ".xlsx" }
+    if ($ContentType -match 'presentationml') { return ".pptx" }
+    if ($ContentType -match 'xml') { return ".xml" }
+    return ".bin"
+}
+
+$sources = @($catalog.sources | Where-Object {
+    ($Scope -eq "All" -or ($Scope -eq "Vietnam" -and $_.tier -eq "vietnam_primary") -or ($Scope -eq "International" -and $_.tier -eq "international_secondary")) -and
+    ($SourceIds.Count -eq 0 -or $SourceIds -contains $_.id)
+} | Sort-Object priority)
+
+if ($sources.Count -eq 0) { throw "No sources matched Scope/SourceIds." }
+
+if ($DryRun) {
+    Write-Host "Dry run; no network or filesystem writes will occur."
+    foreach ($source in $sources) {
+        Write-Host "[$($source.tier)] $($source.id): $($source.name)"
+        foreach ($seed in $source.seeds) { Write-Host "  - $seed" }
+    }
+    return
 }
 
 New-Dir $rawRoot
-
-$sources = @(
-    @{
-        Id = "bo_y_te_moh";
-        Name = "Bo Y te";
-        Hosts = @("moh.gov.vn", "www.moh.gov.vn");
-        Seeds = @("https://moh.gov.vn/", "https://moh.gov.vn/web/guest/van-ban");
-        Filters = @("van-ban", "huong-dan", "quyet-dinh", "thong-tu", "benh", "phong-chong", "suc-khoe", "duoc", "kham");
-        SourceType = "guideline";
-        Notes = "Vietnam Ministry of Health official portal."
-    },
-    @{
-        Id = "cuc_kham_chua_benh_kcb";
-        Name = "Cuc Quan ly Kham, chua benh";
-        Hosts = @("kcb.vn", "www.kcb.vn");
-        Seeds = @("https://kcb.vn/", "https://kcb.vn/tai-lieu", "https://kcb.vn/tai-lieu/huong-dan-chan-doan-dieu-tri", "https://kcb.vn/phac-do", "https://kcb.vn/quy-trinh", "https://kcb.vn/van-ban");
-        Filters = @("tai-lieu", "phac-do", "huong-dan", "chan-doan", "dieu-tri", "quy-trinh", "van-ban", "kham-chua-benh", "thuoc", "benh");
-        SourceType = "guideline";
-        Notes = "Clinical management and diagnosis/treatment guidance."
-    },
-    @{
-        Id = "cuc_quan_ly_duoc_dav";
-        Name = "Cuc Quan ly Duoc";
-        Hosts = @("dav.gov.vn", "www.dav.gov.vn");
-        Seeds = @("https://dav.gov.vn/");
-        Filters = @("thuoc", "duoc", "canh-giac", "an-toan", "van-ban", "thong-bao", "huong-dan", "danh-muc", "quan-ly");
-        SourceType = "local_policy";
-        Notes = "Drug administration, medication safety, official announcements."
-    },
-    @{
-        Id = "y_te_du_phong_vncdc";
-        Name = "Cuc Phong benh / preventive health portal";
-        Hosts = @("vncdc.gov.vn", "www.vncdc.gov.vn");
-        Seeds = @("https://vncdc.gov.vn/");
-        Filters = @("benh", "dich", "du-phong", "phong-chong", "tiem-chung", "suc-khoe", "huong-dan", "van-ban");
-        SourceType = "patient_education";
-        Notes = "Preventive health and public-health guidance."
-    },
-    @{
-        Id = "tiem_chung_mo_rong";
-        Name = "Chuong trinh Tiem chung mo rong";
-        Hosts = @("tiemchungmorong.vn", "www.tiemchungmorong.vn");
-        Seeds = @("https://tiemchungmorong.vn/");
-        Filters = @("tiem-chung", "vac-xin", "vaccine", "lich-tiem", "huong-dan", "benh", "an-toan");
-        SourceType = "patient_education";
-        Notes = "Official immunization education and schedule content."
-    },
-    @{
-        Id = "canh_giac_duoc_adr";
-        Name = "Trung tam DI & ADR Quoc gia";
-        Hosts = @("canhgiacduoc.org.vn", "www.canhgiacduoc.org.vn");
-        Seeds = @("https://canhgiacduoc.org.vn/");
-        Filters = @("adr", "canh-giac", "duoc", "thuoc", "an-toan", "huong-dan", "thong-tin", "bao-cao");
-        SourceType = "local_policy";
-        Notes = "Pharmacovigilance and adverse drug reaction guidance."
+$allRows = New-Object 'System.Collections.Generic.List[object]'
+$selectedSourceIds = @($sources | ForEach-Object { [string]$_.id })
+if (Test-Path -LiteralPath $globalManifestPath) {
+    foreach ($existingRow in (Import-Csv -LiteralPath $globalManifestPath)) {
+        if ($selectedSourceIds -notcontains [string]$existingRow.source_id) {
+            $allRows.Add($existingRow)
+        }
     }
-)
-
-$summary = New-Object System.Collections.Generic.List[string]
-$summary.Add("# Vietnam Official Sources Downloaded")
+}
+$summary = New-Object 'System.Collections.Generic.List[string]'
+$summary.Add("# Trusted Medical Sources Downloaded")
 $summary.Add("")
 $summary.Add("Generated: $(Get-Date -Format s)")
 $summary.Add("")
-$summary.Add("| Source | Domain(s) | Downloaded | Failed | Local Path | Notes |")
-$summary.Add("|---|---|---:|---:|---|---|")
+$summary.Add("International sources are secondary evidence and must not silently override Vietnam guidance.")
+$summary.Add("This table covers sources processed in the latest invocation; the CSV manifest preserves other previously crawled sources.")
+$summary.Add("")
+$summary.Add("| Source | Tier | Documents | HTML pages | Failed/blocked | Local path |")
+$summary.Add("|---|---|---:|---:|---:|---|")
 
 foreach ($source in $sources) {
-    $sourceDir = Join-Path $rawRoot $source.Id
+    Write-Host "==> $($source.id): $($source.name)"
+    $sourceDir = Join-Path $rawRoot $source.id
     $pageDir = Join-Path $sourceDir "pages"
     $documentDir = Join-Path $sourceDir "documents"
-    New-Dir $sourceDir
     New-Dir $pageDir
     New-Dir $documentDir
 
-    $visitedPages = New-Object 'System.Collections.Generic.HashSet[string]'
-    $queuedPages = New-Object 'System.Collections.Generic.HashSet[string]'
-    $documentLinks = New-Object 'System.Collections.Generic.HashSet[string]'
-    $pageQueue = New-Object System.Collections.Queue
-
-    foreach ($seed in $source.Seeds) {
-        $pageQueue.Enqueue(@{ Url = $seed; Depth = 0 })
-        [void]$queuedPages.Add($seed)
+    $visited = New-Object 'System.Collections.Generic.HashSet[string]'
+    $queued = New-Object 'System.Collections.Generic.HashSet[string]'
+    $documents = New-Object 'System.Collections.Generic.HashSet[string]'
+    $queue = New-Object System.Collections.Queue
+    foreach ($seed in $source.seeds) {
+        $canonical = Get-CanonicalUrl ([string]$seed) ([string]$seed)
+        $queue.Enqueue(@{ Url = $canonical; Depth = 0 })
+        [void]$queued.Add($canonical)
     }
 
     $pagesSaved = 0
-    while ($pageQueue.Count -gt 0 -and $pagesSaved -lt $MaxPagesPerSource) {
-        $item = $pageQueue.Dequeue()
+    $failed = 0
+    while ($queue.Count -gt 0 -and $pagesSaved -lt $MaxPagesPerSource) {
+        $item = $queue.Dequeue()
         $pageUrl = [string]$item.Url
         $depth = [int]$item.Depth
-        if ($visitedPages.Contains($pageUrl)) {
-            continue
-        }
-        [void]$visitedPages.Add($pageUrl)
+        if ($visited.Contains($pageUrl)) { continue }
+        [void]$visited.Add($pageUrl)
 
-        $pageFile = Join-Path $pageDir ((Safe-FileName $pageUrl) + ".html")
-        $result = Save-Url $pageUrl $pageFile
-        if ($result.Status -notin @("downloaded", "exists")) {
-            continue
-        }
-        $pagesSaved += 1
-
-        $html = Get-Content -Raw -LiteralPath $pageFile
-        $links = Find-Links -Html $html -BaseUrl $pageUrl -AllowedHosts $source.Hosts
-        foreach ($link in $links) {
-            if (Is-DocumentUrl $link) {
-                [void]$documentLinks.Add($link)
+        $pagePath = ""
+        if ($IncludeHtmlPages) { $pagePath = Join-Path $pageDir ((Safe-FileName $pageUrl) + ".html") }
+        if ($pagePath -and (Test-Path -LiteralPath $pagePath) -and -not $Force) {
+            $html = Get-Content -Raw -LiteralPath $pagePath
+        } else {
+            $result = Invoke-CrawlRequest $pageUrl
+            if ($result.Status -ne "downloaded") {
+                $failed++
+                $allRows.Add([pscustomobject]@{ source_id=$source.id; tier=$source.tier; jurisdiction=$source.jurisdiction; languages=($source.languages -join ','); topics=($source.topics -join ','); url=$pageUrl; kind="page"; status=$result.Status; local_path=""; content_type=""; bytes=0; sha256=""; fetched_at=(Get-Date -Format o); error=$result.Error })
                 continue
             }
-            if ($depth -lt $MaxDepth -and (Is-HtmlUrl $link) -and (Is-RelevantPage -Url $link -Filters $source.Filters) -and -not $queuedPages.Contains($link)) {
-                $pageQueue.Enqueue(@{ Url = $link; Depth = ($depth + 1) })
-                [void]$queuedPages.Add($link)
+            $html = [string]$result.Response.Content
+            if ($pagePath) { Set-Content -LiteralPath $pagePath -Value $html -Encoding UTF8 }
+        }
+        $pagesSaved++
+        $allRows.Add([pscustomobject]@{ source_id=$source.id; tier=$source.tier; jurisdiction=$source.jurisdiction; languages=($source.languages -join ','); topics=($source.topics -join ','); url=$pageUrl; kind="page"; status="downloaded"; local_path=$pagePath; content_type="text/html"; bytes=([Text.Encoding]::UTF8.GetByteCount($html)); sha256=""; fetched_at=(Get-Date -Format o); error="" })
+
+        foreach ($link in (Find-Links $html $pageUrl $source.hosts)) {
+            if (Contains-Any $link $source.exclude_terms) { continue }
+            if (Test-DocumentUrl $link) {
+                [void]$documents.Add($link)
+            } elseif ($depth -lt $MaxDepth -and (Test-HtmlUrl $link) -and (Test-RelevantUrl $link $source.include_terms $source.exclude_terms) -and -not $queued.Contains($link)) {
+                $queue.Enqueue(@{ Url = $link; Depth = ($depth + 1) })
+                [void]$queued.Add($link)
             }
         }
     }
 
     $downloaded = 0
-    $failed = 0
-    $selectedLinks = $documentLinks | Sort-Object -Unique | Select-Object -First $MaxDownloadsPerSource
-    foreach ($url in $selectedLinks) {
-        $uri = [System.Uri]::new($url)
-        $ext = [System.IO.Path]::GetExtension($uri.AbsolutePath)
-        if ([string]::IsNullOrWhiteSpace($ext)) {
-            $ext = ".html"
+    foreach ($url in @($documents | Sort-Object | Select-Object -First $MaxDownloadsPerSource)) {
+        $provisional = Join-Path $documentDir (Safe-FileName $url)
+        $cached = Get-ChildItem -LiteralPath $documentDir -File | Where-Object { $_.BaseName -eq [IO.Path]::GetFileName($provisional) } | Select-Object -First 1
+        if ($null -ne $cached -and -not $Force) {
+            $hash = (Get-FileHash -LiteralPath $cached.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $downloaded++
+            $allRows.Add([pscustomobject]@{ source_id=$source.id; tier=$source.tier; jurisdiction=$source.jurisdiction; languages=($source.languages -join ','); topics=($source.topics -join ','); url=$url; kind="document"; status="downloaded"; local_path=$cached.FullName; content_type=""; bytes=$cached.Length; sha256=$hash; fetched_at=(Get-Date -Format o); error="" })
+            continue
         }
-        $outName = (Safe-FileName $url)
-        if (-not $outName.EndsWith($ext, [System.StringComparison]::OrdinalIgnoreCase)) {
-            $outName = "$outName$ext"
+        $result = Invoke-CrawlRequest $url $provisional
+        if ($result.Status -ne "downloaded") {
+            $failed++
+            $allRows.Add([pscustomobject]@{ source_id=$source.id; tier=$source.tier; jurisdiction=$source.jurisdiction; languages=($source.languages -join ','); topics=($source.topics -join ','); url=$url; kind="document"; status=$result.Status; local_path=""; content_type=""; bytes=0; sha256=""; fetched_at=(Get-Date -Format o); error=$result.Error })
+            continue
         }
-        $outFile = Join-Path $documentDir $outName
-        $result = Save-Url $url $outFile
-        if ($result.Status -in @("downloaded", "exists")) {
-            $downloaded += 1
-        } else {
-            $failed += 1
+        $contentType = ""
+        if ($null -ne $result.Response -and $null -ne $result.Response.Headers) {
+            $contentType = [string]$result.Response.Headers["Content-Type"]
         }
+        $extension = Get-Extension $url $contentType
+        $finalPath = $provisional
+        if (-not $finalPath.EndsWith($extension, [StringComparison]::OrdinalIgnoreCase)) { $finalPath = "$provisional$extension" }
+        if ($finalPath -ne $provisional) {
+            if (Test-Path -LiteralPath $finalPath) { Remove-Item -LiteralPath $provisional -Force }
+            else { Move-Item -LiteralPath $provisional -Destination $finalPath }
+        }
+        $file = Get-Item -LiteralPath $finalPath
+        $hash = (Get-FileHash -LiteralPath $finalPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $downloaded++
+        $allRows.Add([pscustomobject]@{ source_id=$source.id; tier=$source.tier; jurisdiction=$source.jurisdiction; languages=($source.languages -join ','); topics=($source.topics -join ','); url=$url; kind="document"; status="downloaded"; local_path=$finalPath; content_type=$contentType; bytes=$file.Length; sha256=$hash; fetched_at=(Get-Date -Format o); error="" })
     }
 
-    $manifest = [ordered]@{
-        id = $source.Id
-        name = $source.Name
-        hosts = $source.Hosts
-        seeds = $source.Seeds
-        filters = $source.Filters
-        source_type = $source.SourceType
-        notes = $source.Notes
-        pages_saved = $pagesSaved
-        pages_visited = $visitedPages.Count
-        selected_links = @($selectedLinks)
-        downloaded = $downloaded
-        failed = $failed
+    $sourceManifest = [ordered]@{
+        id=$source.id; name=$source.name; tier=$source.tier; jurisdiction=$source.jurisdiction
+        languages=$source.languages; source_type=$source.source_type; topics=$source.topics
+        seeds=$source.seeds; pages_visited=$visited.Count; pages_saved=$pagesSaved
+        documents_found=$documents.Count; documents_downloaded=$downloaded; failed_or_blocked=$failed
+        generated_at=(Get-Date -Format o)
     }
-    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $sourceDir "source_manifest.json") -Encoding UTF8
-    $hostsText = ($source.Hosts -join ", ")
-    $summary.Add("| $($source.Name) | $hostsText | $downloaded docs, $pagesSaved pages | $failed | ``data/raw/vietnam_official/$($source.Id)`` | $($source.Notes) |")
+    $sourceManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $sourceDir "source_manifest.json") -Encoding UTF8
+    $summary.Add("| $($source.name) | $($source.tier) | $downloaded | $pagesSaved | $failed | ``data/raw/trusted_medical/$($source.id)`` |")
 }
 
+$allRows | Export-Csv -LiteralPath $globalManifestPath -NoTypeInformation -Encoding UTF8
 $summary.Add("")
-$summary.Add("Review downloaded files before ingestion. Some official portals expose index/news pages; ingest only stable clinical documents, guidance pages, PDFs, DOC/DOCX, and XLS/XLSX tables that match product scope.")
+$summary.Add("Review licenses, publication dates, superseded status and clinical applicability before ingestion.")
 $summary | Set-Content -LiteralPath $summaryPath -Encoding UTF8
-
-Write-Host "Vietnam official source summary:"
-Write-Host $summaryPath
+Write-Host "Crawl manifest: $globalManifestPath"
+Write-Host "Summary: $summaryPath"

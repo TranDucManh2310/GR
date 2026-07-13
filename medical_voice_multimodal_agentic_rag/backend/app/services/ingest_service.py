@@ -1,5 +1,6 @@
 import hashlib
 import html
+import io
 import re
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,15 @@ try:
     _PYPDF_AVAILABLE = True
 except ImportError:
     _PYPDF_AVAILABLE = False
+
+try:
+    import docx
+    import openpyxl
+    from pptx import Presentation
+
+    _OFFICE_AVAILABLE = True
+except ImportError:
+    _OFFICE_AVAILABLE = False
 
 
 class IngestService:
@@ -89,13 +99,23 @@ class IngestService:
             warnings.extend(pdf_warnings)
             if text.strip():
                 return text, warnings
+            # Never decode a failed PDF as Latin-1: doing so turns PDF binary or
+            # an HTML error page saved with a .pdf suffix into searchable noise.
+            if content.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+                warnings.append("The .pdf URL returned HTML instead of a PDF document.")
+            return "", warnings
+
+        if extension in {".docx", ".xlsx", ".pptx"}:
+            text, office_warnings = self._extract_office(content, extension)
+            warnings.extend(office_warnings)
+            return text, warnings
 
         for encoding in ("utf-8", "utf-8-sig", "latin-1"):
             try:
                 decoded = content.decode(encoding)
             except UnicodeDecodeError:
                 continue
-            if extension in {".html", ".htm"}:
+            if extension in {".html", ".htm", ".xml"}:
                 text = self._strip_html(decoded)
             else:
                 text = self._strip_binary_noise(decoded)
@@ -109,8 +129,6 @@ class IngestService:
         if not _PYPDF_AVAILABLE:
             warnings.append("pypdf is not installed; local PDF text extraction is unavailable.")
             return "", warnings
-
-        import io
 
         try:
             reader = pypdf.PdfReader(io.BytesIO(content))
@@ -126,6 +144,42 @@ class IngestService:
         except Exception as exc:
             warnings.append(f"PDF read failed: {type(exc).__name__}: {exc}")
             return "", warnings
+
+    def _extract_office(self, content: bytes, extension: str) -> tuple[str, list[str]]:
+        if not _OFFICE_AVAILABLE:
+            return "", ["Office extraction dependencies are not installed."]
+        try:
+            if extension == ".docx":
+                document = docx.Document(io.BytesIO(content))
+                blocks = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
+                for table in document.tables:
+                    blocks.extend(
+                        "\t".join(cell.text.strip() for cell in row.cells)
+                        for row in table.rows
+                        if any(cell.text.strip() for cell in row.cells)
+                    )
+                return "\n".join(blocks), []
+            if extension == ".xlsx":
+                workbook = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+                blocks: list[str] = []
+                for sheet in workbook.worksheets:
+                    blocks.append(f"[SHEET {sheet.title}]")
+                    for row in sheet.iter_rows(values_only=True):
+                        values = [str(value).strip() for value in row if value is not None and str(value).strip()]
+                        if values:
+                            blocks.append("\t".join(values))
+                workbook.close()
+                return "\n".join(blocks), []
+            presentation = Presentation(io.BytesIO(content))
+            blocks = []
+            for slide_number, slide in enumerate(presentation.slides, start=1):
+                blocks.append(f"[SLIDE {slide_number}]")
+                for shape in slide.shapes:
+                    if hasattr(shape, "text") and shape.text.strip():
+                        blocks.append(shape.text.strip())
+            return "\n".join(blocks), []
+        except Exception as exc:
+            return "", [f"Office document read failed: {type(exc).__name__}: {exc}"]
 
     def _strip_binary_noise(self, text: str) -> str:
         printable = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in text)

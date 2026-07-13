@@ -50,11 +50,18 @@ class LLMService:
         if provider == "openai":
             if not self.settings.openai_api_key or ChatOpenAI is None:
                 return None
+            reasoning_effort = None
+            if self.settings.chat_model.lower().startswith(("gpt-5", "o")):
+                reasoning_effort = self.settings.openai_reasoning_effort.strip() or None
             return ChatOpenAI(
                 model=self.settings.chat_model,
                 api_key=self.settings.openai_api_key,
                 base_url=self.settings.openai_base_url or None,
-                temperature=temperature,
+                # GPT-5 reasoning controls take precedence over sampling
+                # temperature. Keeping temperature unset avoids incompatible
+                # parameter combinations on reasoning-capable models.
+                temperature=None if reasoning_effort else temperature,
+                reasoning_effort=reasoning_effort,
             )
         if provider == "azure_openai":
             if not self.is_configured():

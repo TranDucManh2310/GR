@@ -3,21 +3,45 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+import httpx
+
 from app.config import get_settings
 from app.services.service_errors import ServiceConfigurationError
 
 
 class PhiFilterService:
-    PHONE_PATTERN = re.compile(r"(?<!\d)(\+?\d[\d\s.-]{7,}\d)(?!\d)")
+    PHONE_PATTERN = re.compile(r"(?<!\d)(\+?\d(?:[ \t.-]?\d){8,14})(?!\d)")
     EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
     PATIENT_ID_PATTERN = re.compile(
-        r"\b(patient\s*id|ma\s*benh\s*nhan|mã\s*bệnh\s*nhân)\s*[:#-]?\s*[\w-]+",
+        r"\b(patient\s*id|m[aã]\s*(b[eệ]nh\s*nh[aâ]n|bn)|s[oố]\s*h[oồ]\s*s[oơ])"
+        r"\s*[:#-]?\s*[\w.-]+",
+        re.IGNORECASE,
+    )
+    NATIONAL_ID_PATTERN = re.compile(
+        r"\b(cccd|cmnd|c[aă]n\s*c(?:uoc|[ưứ][ơớ]c)(?:\s*c[oô]ng\s*d[aâ]n)?|"
+        r"ch(?:ung|[ưứ]ng)\s*minh(?:\s*nh[aâ]n\s*d[aâ]n)?)"
+        r"\s*[:#-]?\s*\d(?:[ \t.-]?\d){8,11}\b",
+        re.IGNORECASE,
+    )
+    HEALTH_INSURANCE_PATTERN = re.compile(
+        r"\b(bhyt|b[aả]o\s*hi[eể]m\s*y\s*t[eế]|m[aã]\s*th[eẻ]\s*bhyt)"
+        r"\s*[:#-]?\s*(?:[A-Z]{2}\d{13}|\d{10,15})\b",
+        re.IGNORECASE,
+    )
+    DATE_OF_BIRTH_PATTERN = re.compile(
+        r"\b(ng[aà]y\s*sinh|n[aă]m\s*sinh|date\s*of\s*birth|dob)"
+        r"\s*[:#-]?\s*\d{1,4}(?:[./-]\d{1,2}){0,2}",
         re.IGNORECASE,
     )
 
-    def __init__(self, client_factory: Callable[[], Any] | None = None):
+    def __init__(
+        self,
+        client_factory: Callable[[], Any] | None = None,
+        http_client_factory: Callable[[], Any] | None = None,
+    ):
         self.settings = get_settings()
         self._client_factory = client_factory
+        self._http_client_factory = http_client_factory
         self._aws_client = None
 
     def provider(self) -> str:
@@ -29,12 +53,20 @@ class PhiFilterService:
             "provider": provider,
             "api_backed": provider not in {"none", "off", "disabled", "local", "regex"},
             "confidence_threshold": self.settings.phi_confidence_threshold,
+            "language": self.settings.phi_language,
         }
 
     def missing_config(self) -> list[str]:
         provider = self.provider()
         if provider in {"none", "off", "disabled", "local", "regex"}:
             return ["API_PHI_PROVIDER_REQUIRED"] if self.settings.require_api_services else []
+        if provider in {"azure_ai_language", "azure_language", "azure_pii"}:
+            missing = []
+            if not self.settings.azure_language_endpoint:
+                missing.append("AZURE_LANGUAGE_ENDPOINT")
+            if not self.settings.azure_language_api_key:
+                missing.append("AZURE_LANGUAGE_API_KEY")
+            return missing
         if provider == "aws_comprehend_medical":
             missing = []
             if not self.settings.aws_region:
@@ -48,12 +80,15 @@ class PhiFilterService:
 
     def redact(self, text: str) -> str:
         redacted = self.EMAIL_PATTERN.sub("[REDACTED_EMAIL]", text)
-        redacted = self.PHONE_PATTERN.sub("[REDACTED_PHONE]", redacted)
         redacted = self.PATIENT_ID_PATTERN.sub("[REDACTED_PATIENT_ID]", redacted)
+        redacted = self.NATIONAL_ID_PATTERN.sub("[REDACTED_NATIONAL_ID]", redacted)
+        redacted = self.HEALTH_INSURANCE_PATTERN.sub("[REDACTED_HEALTH_INSURANCE_ID]", redacted)
+        redacted = self.DATE_OF_BIRTH_PATTERN.sub("[REDACTED_DATE_OF_BIRTH]", redacted)
+        redacted = self.PHONE_PATTERN.sub("[REDACTED_PHONE]", redacted)
         return redacted
 
     async def redact_for_ingest(self, text: str) -> tuple[str, list[str]]:
-        """Redact PHI before text reaches embedding/reranking providers."""
+        """Redact PII/PHI before text reaches embedding and reranking providers."""
         if not text.strip():
             return text, []
 
@@ -61,6 +96,31 @@ class PhiFilterService:
         if provider in {"none", "off", "disabled", "local", "regex"}:
             redacted = self.redact(text)
             return redacted, self._rule_warning(text, redacted)
+        if provider in {"azure_ai_language", "azure_language", "azure_pii"}:
+            missing = self.missing_config()
+            if missing:
+                raise ServiceConfigurationError(f"PHI provider is not configured. Missing: {', '.join(missing)}")
+            try:
+                redacted, count = await self._redact_with_azure(text)
+            except ServiceConfigurationError:
+                raise
+            except Exception as exc:
+                if self.settings.require_api_services:
+                    raise ServiceConfigurationError(
+                        f"Azure AI Language PII request failed: {type(exc).__name__}"
+                    ) from exc
+                redacted = self.redact(text)
+                return redacted, [
+                    f"PHI API failed ({type(exc).__name__}); used regex redaction fallback.",
+                    *self._rule_warning(text, redacted),
+                ]
+
+            layered = self.redact(redacted)
+            warnings = []
+            if count:
+                warnings.append(f"PHI provider: Azure AI Language redacted {count} span(s).")
+            warnings.extend(self._rule_warning(redacted, layered))
+            return layered, warnings
         if provider == "aws_comprehend_medical":
             missing = self.missing_config()
             if missing:
@@ -89,12 +149,84 @@ class PhiFilterService:
 
         raise ServiceConfigurationError(f"Unsupported PHI_PROVIDER: {self.settings.phi_provider}")
 
+    async def _redact_with_azure(self, text: str) -> tuple[str, int]:
+        endpoint = self.settings.azure_language_endpoint.rstrip("/")
+        url = f"{endpoint}/language/:analyze-text?api-version={self.settings.azure_language_api_version}"
+        headers = {
+            "Ocp-Apim-Subscription-Key": self.settings.azure_language_api_key,
+            "Content-Type": "application/json",
+        }
+        chunks = self._chunk_text(text, max_chars=4500)
+        spans: list[tuple[int, int, str]] = []
+        threshold = self.settings.phi_confidence_threshold
+        client, owns_client = self._azure_http_client(timeout=self.settings.azure_language_timeout_seconds)
+        try:
+            for batch_start in range(0, len(chunks), 5):
+                batch = chunks[batch_start : batch_start + 5]
+                documents = [
+                    {"id": str(index), "language": self.settings.phi_language, "text": chunk}
+                    for index, (_, chunk) in enumerate(batch)
+                ]
+                parameters: dict[str, str] = {"modelVersion": "latest"}
+                if self.settings.azure_language_pii_domain.strip():
+                    parameters["domain"] = self.settings.azure_language_pii_domain.strip()
+                response = await client.post(
+                    url,
+                    headers=headers,
+                    json={
+                        "kind": "PiiEntityRecognition",
+                        "parameters": parameters,
+                        "analysisInput": {"documents": documents},
+                    },
+                )
+                response.raise_for_status()
+                results = (response.json().get("results") or {})
+                errors = results.get("errors") or []
+                if errors:
+                    messages = []
+                    for item in errors:
+                        error = item.get("error") if isinstance(item, dict) else None
+                        messages.append(str((error or {}).get("message") or item))
+                    raise ServiceConfigurationError(
+                        f"Azure AI Language rejected a document: {'; '.join(messages)}"
+                    )
+                for document in results.get("documents", []):
+                    try:
+                        local_index = int(document.get("id", "-1"))
+                        base_offset, chunk = batch[local_index]
+                    except (ValueError, IndexError, TypeError) as exc:
+                        raise ServiceConfigurationError(
+                            "Azure AI Language returned an unknown document id."
+                        ) from exc
+                    for entity in document.get("entities", []):
+                        score = float(entity.get("confidenceScore", 0.0) or 0.0)
+                        offset = entity.get("offset")
+                        length = entity.get("length")
+                        if offset is None or length is None or score < threshold:
+                            continue
+                        begin = base_offset + int(offset)
+                        end = begin + int(length)
+                        if end > base_offset + len(chunk):
+                            continue
+                        label = self._safe_label(str(entity.get("category") or "PII"))
+                        spans.append((begin, end, label))
+        finally:
+            if owns_client:
+                await client.aclose()
+
+        return self._apply_spans(text, spans), len(spans)
+
+    def _azure_http_client(self, *, timeout: float) -> tuple[Any, bool]:
+        if self._http_client_factory is not None:
+            return self._http_client_factory(), False
+        return httpx.AsyncClient(timeout=timeout), True
+
     def _redact_with_aws_sync(self, text: str) -> tuple[str, int]:
         client = self._get_aws_client()
         spans: list[tuple[int, int, str]] = []
         threshold = self.settings.phi_confidence_threshold
 
-        for offset, chunk in self._chunk_for_comprehend(text):
+        for offset, chunk in self._chunk_text(text, max_chars=18000):
             response = client.detect_phi(Text=chunk)
             for entity in response.get("Entities", []):
                 score = float(entity.get("Score", 0.0) or 0.0)
@@ -127,7 +259,7 @@ class PhiFilterService:
         self._aws_client = boto3.client("comprehendmedical", **kwargs)
         return self._aws_client
 
-    def _chunk_for_comprehend(self, text: str, max_chars: int = 18000) -> list[tuple[int, str]]:
+    def _chunk_text(self, text: str, max_chars: int) -> list[tuple[int, str]]:
         chunks: list[tuple[int, str]] = []
         start = 0
         while start < len(text):
@@ -138,9 +270,10 @@ class PhiFilterService:
                     split = text.rfind(" ", start, end)
                 if split > start:
                     end = split
-            chunk = text[start:end].strip()
+            raw_chunk = text[start:end]
+            chunk = raw_chunk.strip()
             if chunk:
-                leading = len(text[start:end]) - len(text[start:end].lstrip())
+                leading = len(raw_chunk) - len(raw_chunk.lstrip())
                 chunks.append((start + leading, chunk))
             start = max(end, start + 1)
         return chunks
@@ -156,9 +289,9 @@ class PhiFilterService:
 
     def _safe_label(self, label: str) -> str:
         safe = re.sub(r"[^A-Z0-9_]+", "_", label.upper()).strip("_")
-        return safe or "PHI"
+        return safe or "PII"
 
     def _rule_warning(self, before: str, after: str) -> list[str]:
         if before == after:
             return []
-        return ["Regex PHI guard redacted remaining identifier-like text."]
+        return ["Regex PII/PHI guard redacted remaining identifier-like text."]

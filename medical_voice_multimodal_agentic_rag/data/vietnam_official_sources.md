@@ -1,5 +1,11 @@
 # Vietnam Official Medical Sources
 
+The executable source whitelist now lives in `trusted_medical_sources.json`.
+That catalog also contains WHO/NICE clinical guidance and DailyMed/FDA/EMA drug
+sources as explicitly tagged international secondary evidence. Keep Vietnam
+guidance at higher retrieval priority and never merge jurisdictions without
+preserving provenance metadata.
+
 This catalog is the preferred production corpus for a Vietnamese medical RAG
 assistant. Benchmark datasets such as PubMedQA, MedQA, and MedMCQA are useful
 for evaluation, but they should not be the primary knowledge base for Vietnamese
@@ -39,6 +45,15 @@ Run from the project root:
 
 ```powershell
 .\scripts\download_vietnam_official_sources.ps1
+```
+
+To include the tagged international secondary tier:
+
+```powershell
+.\scripts\download_trusted_medical_sources.ps1 -Scope All -DryRun
+.\scripts\download_trusted_medical_sources.ps1 -Scope All -IncludeHtmlPages
+.\scripts\curate_trusted_medical_sources.ps1
+.\scripts\audit_dataset_coverage.ps1
 ```
 
 Downloaded files go to:

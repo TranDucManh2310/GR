@@ -53,7 +53,7 @@ visual_search_service = VisualSearchService()
 multimodal_service = MultimodalService(agent=agent, visual_search_service=visual_search_service)
 safety_triage_service = SafetyTriageService()
 
-ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json", ".html", ".htm", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".md", ".txt", ".json", ".xml", ".html", ".htm", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
 ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4"}
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
@@ -80,6 +80,8 @@ def _source_type_value(value: object) -> str:
 def _metadata_from_json(raw: str | None) -> dict:
     if not raw:
         return {}
+    if len(raw) > 32_000:
+        raise HTTPException(status_code=413, detail="metadata_json is too large")
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -220,6 +222,10 @@ def _missing_embedding_config() -> list[str]:
 
 
 def _missing_retrieval_config() -> list[str]:
+    if settings.retrieval_backend in {"sparse_bm25", "bm25", "sparse"}:
+        return []
+    if settings.retrieval_backend in {"hybrid_faiss", "faiss"} and not settings.require_api_services:
+        return []
     missing = list(_missing_embedding_config())
     if not settings.qdrant_url:
         missing.append("QDRANT_URL")
@@ -808,6 +814,8 @@ async def visual_search_upload(
 async def ingest_document(
     file: UploadFile = File(...),
     admin_token: str | None = Form(None),
+    source_name: str | None = Form(None),
+    metadata_json: str | None = Form(None),
     x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
     authorization: str | None = Header(None),
 ) -> IngestResponse:
@@ -819,7 +827,12 @@ async def ingest_document(
         allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
     )
     try:
-        response = await ingest_service.ingest(content, filename=file.filename or "document")
+        response = await ingest_service.ingest(
+            content,
+            filename=file.filename or "document",
+            source_name=source_name,
+            metadata=_metadata_from_json(metadata_json),
+        )
     except ServiceConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     audit_service.write_event(

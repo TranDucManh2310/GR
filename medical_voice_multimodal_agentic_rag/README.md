@@ -100,16 +100,22 @@ REQUIRE_API_SERVICES=true
 OPENAI_API_KEY=...
 SAFETY_PROVIDER=openai_moderation
 SAFETY_MODERATION_MODEL=omni-moderation-latest
-PHI_PROVIDER=aws_comprehend_medical
+PHI_PROVIDER=azure_ai_language
 PHI_CONFIDENCE_THRESHOLD=0.75
-DOCUMENT_AI_PROVIDER=aws_textract
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=...
-AWS_REGION=us-east-1
-CHAT_MODEL=gpt-5.5
+PHI_LANGUAGE=vi
+AZURE_LANGUAGE_ENDPOINT=https://YOUR_LANGUAGE_RESOURCE.cognitiveservices.azure.com
+AZURE_LANGUAGE_API_KEY=...
+AZURE_LANGUAGE_API_VERSION=2025-11-01
+DOCUMENT_AI_PROVIDER=azure_document_intelligence
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://YOUR_DOCUMENT_RESOURCE.cognitiveservices.azure.com
+AZURE_DOCUMENT_INTELLIGENCE_API_KEY=...
+AZURE_DOCUMENT_INTELLIGENCE_API_VERSION=2024-11-30
+AZURE_DOCUMENT_INTELLIGENCE_MODEL=prebuilt-read
+CHAT_MODEL=gpt-5.6
+OPENAI_REASONING_EFFORT=high
 STT_MODEL=gpt-4o-transcribe
-TRANSLATION_MODEL=gpt-5.5
-VISION_MODEL=gpt-5.5
+TRANSLATION_MODEL=gpt-5.6
+VISION_MODEL=gpt-5.6
 DEFAULT_STT_LANGUAGE=vi
 USE_LLM_TOOL_CALLING=true
 USE_LLM_GROUNDING_VERIFIER=true
@@ -121,19 +127,19 @@ RETRIEVAL_BACKEND=qdrant_hybrid
 DENSE_WEIGHT=0.65
 SPARSE_WEIGHT=0.35
 USE_MMR_RERANKING=true
-RERANK_CANDIDATE_MULTIPLIER=4
+RERANK_CANDIDATE_MULTIPLIER=6
 MMR_LAMBDA=0.72
 NEURAL_RERANKING_ENABLED=true
-RERANKER_PROVIDER=auto
+RERANKER_PROVIDER=cohere
 RERANKER_MODEL=rerank-v4.0-pro
 VOYAGE_RERANK_MODEL=rerank-2.5
-OPENAI_RERANK_MODEL=gpt-5.5
+OPENAI_RERANK_MODEL=gpt-5.6
 LOCAL_RERANKER_ENABLED=false
 LOCAL_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
 RERANKER_MAX_CANDIDATES=40
 RERANKER_WEIGHT=0.72
-COHERE_API_KEY=... # optional, enables Cohere Rerank v4.0 pro in auto mode
-VOYAGE_API_KEY=... # enables Voyage reranking and is required for visual embeddings when VISUAL_SEARCH_ENABLED=true
+COHERE_API_KEY=... # required for Cohere Rerank v4.0 Pro
+VOYAGE_API_KEY=... # required for Voyage multimodal image embeddings
 QDRANT_URL=https://YOUR_CLUSTER.qdrant.io
 QDRANT_API_KEY=...
 QDRANT_COLLECTION=medical_child_chunks
@@ -156,20 +162,19 @@ dense+sparse retrieval, parent-child chunks, LangChain tools, and LangGraph
 ToolNode orchestration backed by managed external services.
 
 The retrieval stack now uses a multi-stage SOTA pattern: first-stage Qdrant
-hybrid dense+sparse search, medical lexical scoring, optional neural reranking
-through Cohere/Voyage/OpenAI, then MMR diversification before parent-context
-retrieval. If `RERANKER_PROVIDER=auto`, Cohere is preferred when
-`COHERE_API_KEY` is present, Voyage is used when `VOYAGE_API_KEY` is present,
-and OpenAI LLM reranking is used when only `OPENAI_API_KEY` is present. Do not
+hybrid dense+sparse search, medical lexical scoring, Cohere neural reranking,
+then MMR diversification before parent-context retrieval. Voyage is dedicated
+to multimodal image embeddings in the default profile. Do not
 send PHI-bearing snippets to external rerank providers unless your deployment
 has the appropriate data-use approval.
 
 Document ingest now has two external API gates before indexing:
-`DOCUMENT_AI_PROVIDER=aws_textract` can extract text from scanned/image-like
-documents when local parsing finds no embedded text, and
-`PHI_PROVIDER=aws_comprehend_medical` redacts detected PHI before the content is
-embedded or reranked. Regex PHI patterns remain as a small secondary guard, not
-as the product de-identification engine. Chunking, lexical/BM25-style scoring,
+`DOCUMENT_AI_PROVIDER=azure_document_intelligence` uses the `prebuilt-read`
+model for scanned/image-like Vietnamese documents when local parsing finds no
+embedded text, and `PHI_PROVIDER=azure_ai_language` detects Vietnamese PII
+before the content is embedded or reranked. Vietnamese regex rules remain a
+secondary guard for medical identifiers such as CCCD/CMND, BHYT, patient ID,
+date of birth, phone, and email. Chunking, lexical/BM25-style scoring,
 MMR diversification, cache, and audit writing remain internal deterministic
 infrastructure unless you replace their storage/observability backend.
 
@@ -328,3 +333,22 @@ device. Before a real deployment, complete these gates:
 See `docs/datasets.md` for recommended STT, RAG, and multimodal medical datasets.
 See `data/downloaded_datasets.md` for datasets already downloaded locally.
 See `docs/deployment.md` for the Railway + Vercel deployment guide.
+
+Trusted clinical/drug corpus workflow (run from the project root):
+
+```powershell
+# Inspect the whitelist without network or disk writes.
+.\scripts\download_trusted_medical_sources.ps1 -Scope All -DryRun
+
+# Crawl conservatively; Vietnam sources remain primary and international
+# sources are tagged as secondary evidence.
+.\scripts\download_trusted_medical_sources.ps1 -Scope All -IncludeHtmlPages
+
+# Deduplicate, create the review queue, and report coverage/bias warnings.
+.\scripts\curate_trusted_medical_sources.ps1
+.\scripts\audit_dataset_coverage.ps1
+```
+
+Review `curation_manifest.csv`, fill publication/effective dates, check whether
+documents were superseded, and set `review_status` to `approved` only after
+clinical review. The ingest script skips pending rows by default.

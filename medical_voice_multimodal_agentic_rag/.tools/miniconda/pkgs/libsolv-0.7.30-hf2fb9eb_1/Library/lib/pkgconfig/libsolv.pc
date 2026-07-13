@@ -1,0 +1,8 @@
+libdir=C:/b/abs_03d0scfsmg/croot/libsolv-suite_1734374059512/_h_env/Library/lib
+includedir=C:/b/abs_03d0scfsmg/croot/libsolv-suite_1734374059512/_h_env/Library/include
+
+Name: libsolv
+Description: Library for solving packages
+Version: 0.7.30
+Libs: -L${libdir} -lsolv
+Cflags: -I${includedir}

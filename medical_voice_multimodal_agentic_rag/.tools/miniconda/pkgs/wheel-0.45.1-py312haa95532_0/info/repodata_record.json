@@ -1,0 +1,22 @@
+{
+  "arch": "x86_64",
+  "build": "py312haa95532_0",
+  "build_number": 0,
+  "channel": "https://repo.anaconda.com/pkgs/main",
+  "constrains": [],
+  "depends": [
+    "python >=3.12,<3.13.0a0"
+  ],
+  "fn": "wheel-0.45.1-py312haa95532_0.conda",
+  "license": "MIT",
+  "license_family": "MIT",
+  "md5": "0296a0ab9bbabf5987ebec42b3c52a30",
+  "name": "wheel",
+  "platform": "win32",
+  "sha256": "0f859da8cc25d83be9427ce15a5fb4c3eed0867ce4a6985615f2e45e1ad96d0f",
+  "size": 181523,
+  "subdir": "win-64",
+  "timestamp": 1737990489000,
+  "url": "https://repo.anaconda.com/pkgs/main/win-64/wheel-0.45.1-py312haa95532_0.conda",
+  "version": "0.45.1"
+}

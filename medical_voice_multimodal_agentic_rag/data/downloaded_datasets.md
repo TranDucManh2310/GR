@@ -1,5 +1,10 @@
 # Downloaded Datasets
 
+> Historical download record. The tracked repository does not contain the
+> ignored `data/raw` and `data/processed` directories, so verify these counts on
+> the machine that performed the download. New crawls write a row-level manifest
+> to `data/raw/trusted_medical/crawl_manifest.csv`.
+
 The open downloader has downloaded these local datasets/repositories:
 
 | Dataset | Local Path | Files | Approx Size |

@@ -1,0 +1,19 @@
+{
+  "arch": "x86_64",
+  "build": "he0abc0d_4",
+  "build_number": 4,
+  "channel": "https://repo.anaconda.com/pkgs/main",
+  "constrains": [],
+  "depends": [],
+  "fn": "vs2015_runtime-14.42.34433-he0abc0d_4.conda",
+  "license": "",
+  "md5": "ac6b66049b87b660a89d58c35c620801",
+  "name": "vs2015_runtime",
+  "platform": "win32",
+  "sha256": "f99e0077b4056bcdfe86f5039ab365c0a337d24c09bf9e03d573628567840017",
+  "size": 1223557,
+  "subdir": "win-64",
+  "timestamp": 1739202634000,
+  "url": "https://repo.anaconda.com/pkgs/main/win-64/vs2015_runtime-14.42.34433-he0abc0d_4.conda",
+  "version": "14.42.34433"
+}

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -296,6 +297,67 @@ class MedicalLexicalIndexService:
         self._save(index)
         self._index = index
         return len([child for child in index["child_chunks"] if child["document_id"] == document_id])
+
+    def upsert_documents(self, documents: list[dict[str, Any]]) -> dict[str, int]:
+        """Upsert a corpus and rebuild the derived child index only once.
+
+        This is intended for trusted offline corpus imports. The regular API keeps
+        using ``upsert_document`` so an interactive upload remains durable as soon
+        as its request completes.
+        """
+        if not documents:
+            return {}
+
+        index = self.load_or_build()
+        document_ids: list[str] = []
+        for document in documents:
+            document_id = str(document["document_id"])
+            source = str(document["source"])
+            source_type = str(document["source_type"])
+            content = str(document["content"])
+            metadata = dict(document.get("metadata") or {})
+            document_ids.append(document_id)
+            self._remove_document(index, document_id)
+            parent_chunks = self._make_parent_chunks(
+                document_id=document_id,
+                source=source,
+                source_type=source_type,
+                text=content,
+                section_prefix=metadata.get("section_prefix") or source,
+                metadata=metadata,
+            )
+            for parent in parent_chunks:
+                index["parent_chunks"][parent["id"]] = parent
+            if parent_chunks:
+                index["documents"][document_id] = {
+                    "id": document_id,
+                    "source": source,
+                    "source_type": source_type,
+                    "parent_count": len(parent_chunks),
+                    "metadata": metadata,
+                }
+
+        self._refresh_child_index(index)
+        self._save(index)
+        self._index = index
+        counts = {document_id: 0 for document_id in document_ids}
+        for child in index["child_chunks"]:
+            document_id = child["document_id"]
+            if document_id in counts:
+                counts[document_id] += 1
+        return counts
+
+    def rebuild_derived_indexes(self) -> dict[str, Any]:
+        """Rebuild child/vector indexes from the durable parent-document store.
+
+        This is used when an existing local corpus is promoted to a managed
+        retrieval backend such as Qdrant without re-importing every source file.
+        """
+        index = self.load_or_build()
+        self._refresh_child_index(index)
+        self._save(index)
+        self._index = index
+        return dict(index.get("stats") or {})
 
     def list_documents(self) -> list[dict[str, Any]]:
         return list(self.load_or_build()["documents"].values())
@@ -1258,8 +1320,12 @@ class MedicalLexicalIndexService:
 
     def _save(self, index: dict[str, Any]) -> None:
         self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.index_path.open("w", encoding="utf-8") as handle:
+        temporary_path = self.index_path.with_suffix(f"{self.index_path.suffix}.tmp")
+        with temporary_path.open("w", encoding="utf-8") as handle:
             json.dump(index, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary_path.replace(self.index_path)
 
     def _tokens(self, text: str) -> list[str]:
         # Diacritic-folded Vietnamese tokenization so "tăng huyết áp" and the

@@ -3,6 +3,8 @@ import asyncio
 import sys
 import unittest
 
+import httpx
+
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -41,6 +43,57 @@ class _FakeTextract:
         }
 
 
+class _FakeAzureLanguageClient:
+    async def post(self, url, headers, json):
+        document = json["analysisInput"]["documents"][0]
+        name = "Nguyễn Văn An"
+        begin = document["text"].index(name)
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "results": {
+                    "documents": [
+                        {
+                            "id": document["id"],
+                            "entities": [
+                                {
+                                    "category": "Person",
+                                    "offset": begin,
+                                    "length": len(name),
+                                    "confidenceScore": 0.99,
+                                }
+                            ],
+                        }
+                    ],
+                    "errors": [],
+                }
+            },
+        )
+
+
+class _FakeAzureDocumentClient:
+    async def post(self, url, headers, content):
+        endpoint = url.split("/documentintelligence/", 1)[0]
+        return httpx.Response(
+            202,
+            request=httpx.Request("POST", url),
+            headers={"operation-location": f"{endpoint}/documentintelligence/operations/test-operation"},
+        )
+
+    async def get(self, url, headers):
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            json={
+                "status": "succeeded",
+                "analyzeResult": {
+                    "content": "Hướng dẫn dùng thuốc theo đơn của bác sĩ.",
+                },
+            },
+        )
+
+
 class _FlaggingSafetyService(SafetyTriageService):
     async def _moderate_openai(self, text: str) -> ExternalSafetyResult:
         return ExternalSafetyResult(flagged=True, categories=["self-harm/intent"])
@@ -60,6 +113,12 @@ class ExternalAPIServicesTest(unittest.TestCase):
             "aws_secret_access_key": settings.aws_secret_access_key,
             "aws_region": settings.aws_region,
             "phi_confidence_threshold": settings.phi_confidence_threshold,
+            "phi_language": settings.phi_language,
+            "azure_language_endpoint": settings.azure_language_endpoint,
+            "azure_language_api_key": settings.azure_language_api_key,
+            "azure_document_intelligence_endpoint": settings.azure_document_intelligence_endpoint,
+            "azure_document_intelligence_api_key": settings.azure_document_intelligence_api_key,
+            "azure_document_intelligence_model": settings.azure_document_intelligence_model,
         }
         settings.require_api_services = True
         settings.openai_api_key = "test-openai-key"
@@ -71,6 +130,12 @@ class ExternalAPIServicesTest(unittest.TestCase):
         settings.aws_secret_access_key = "test-aws-secret"
         settings.aws_region = "us-east-1"
         settings.phi_confidence_threshold = 0.75
+        settings.phi_language = "vi"
+        settings.azure_language_endpoint = "https://test-language.cognitiveservices.azure.com"
+        settings.azure_language_api_key = "test-language-key"
+        settings.azure_document_intelligence_endpoint = "https://test-doc.cognitiveservices.azure.com"
+        settings.azure_document_intelligence_api_key = "test-doc-key"
+        settings.azure_document_intelligence_model = "prebuilt-read"
 
     def tearDown(self):
         settings = get_settings()
@@ -96,6 +161,32 @@ class ExternalAPIServicesTest(unittest.TestCase):
         self.assertIn("Patient education sheet", text)
         self.assertIn("Take medication only as prescribed.", text)
         self.assertTrue(any("AWS Textract" in warning for warning in warnings))
+
+    def test_phi_filter_uses_azure_language_and_vietnamese_regex_layer(self):
+        settings = get_settings()
+        settings.phi_provider = "azure_ai_language"
+        service = PhiFilterService(http_client_factory=lambda: _FakeAzureLanguageClient())
+
+        redacted, warnings = asyncio.run(
+            service.redact_for_ingest(
+                "Bệnh nhân Nguyễn Văn An, email an@example.com, CCCD: 001234567890"
+            )
+        )
+
+        self.assertIn("[REDACTED_PERSON]", redacted)
+        self.assertIn("[REDACTED_EMAIL]", redacted)
+        self.assertIn("[REDACTED_NATIONAL_ID]", redacted)
+        self.assertTrue(any("Azure AI Language" in warning for warning in warnings))
+
+    def test_document_ai_uses_azure_read_for_vietnamese_text(self):
+        settings = get_settings()
+        settings.document_ai_provider = "azure_document_intelligence"
+        service = DocumentAIService(http_client_factory=lambda: _FakeAzureDocumentClient())
+
+        text, warnings = asyncio.run(service.extract_text(b"image-bytes", "don-thuoc.png"))
+
+        self.assertIn("Hướng dẫn dùng thuốc", text)
+        self.assertTrue(any("Azure Document Intelligence" in warning for warning in warnings))
 
     def test_safety_provider_escalates_self_harm_to_emergency(self):
         service = _FlaggingSafetyService()

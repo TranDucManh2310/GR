@@ -8,14 +8,14 @@ before downloading or training.
 
 For a practical first prototype:
 
-<<<<<<< HEAD
 1. Vietnam official RAG corpus: Ministry of Health, Cuc Quan ly Kham chua benh,
    Cuc Quan ly Duoc, preventive-health, vaccination, and ADR sources listed in
    `data/vietnam_official_sources.md`.
 2. STT: VietMed or MultiMed for medical ASR; PriMock57 for English clinical-consultation style evaluation.
-3. Text evaluation: PubMedQA + BioASQ + MedQA.
-4. Multimodal RAG: MIMIC-CXR or MIMIC-CXR-JPG if credentialed access is available; SLAKE or VinDr-CXR for easier medical-image experiments.
-5. Safety/evaluation: create a small hand-written red-flag and medication-safety eval set specific to the target product.
+3. Text evaluation: PubMedQA + BioASQ + MedQA + MedMCQA.
+4. Production retrieval: Vietnam official sources first; WHO/NICE plus DailyMed/FDA/EMA as jurisdiction-tagged secondary evidence.
+5. Multimodal RAG: MIMIC-CXR-JPG or Chest ImaGenome if credentialed access is available; SLAKE, VinDr-CXR, CheXpert, or PadChest for benchmark experiments.
+6. Safety/evaluation: create a reviewed red-flag and medication-safety eval set specific to the target product.
 
 ## Vietnam Official Corpus
 
@@ -41,13 +41,6 @@ Download seed corpus:
 Then manually review and ingest only stable official documents relevant to the
 product. News pages, outdated documents, duplicated drafts, and non-clinical
 administrative notices should be excluded or tagged separately.
-=======
-1. STT: VietMed or MultiMed for medical ASR; PriMock57 for English clinical-consultation style evaluation.
-2. Text RAG evaluation: PubMedQA + BioASQ + MedQA + MedMCQA.
-3. Production retrieval corpus: MedQuAD + PubMed baseline + PMC Open Access + DailyMed.
-4. Multimodal RAG: MIMIC-CXR-JPG or Chest ImaGenome if credentialed access is available; SLAKE, CheXpert, or PadChest for easier medical-image experiments.
-5. Safety/evaluation: create a small hand-written red-flag and medication-safety eval set specific to the target product.
->>>>>>> 0f3d2b0 ( update agent loop)
 
 ## STT / Medical Speech
 
@@ -159,18 +152,10 @@ Create a local evaluation file with at least:
 
 Start with this order:
 
-<<<<<<< HEAD
 1. Vietnam official clinical/public-health/drug-safety corpus.
 2. VietMed or MultiMed for STT.
 3. PubMedQA and BioASQ for text-RAG evaluation, not as the primary Vietnam corpus.
-4. MedQA and MedMCQA for reasoning stress tests.
-5. SLAKE or VinDr-CXR for multimodal prototype.
-6. MIMIC-IV / MIMIC-CXR only after credentialed access and compliance review.
-=======
-1. VietMed or MultiMed for STT.
-2. PubMedQA and BioASQ for text-RAG evaluation.
-3. MedQuAD, PubMed baseline, PMC Open Access, and DailyMed for product-grade retrieval.
-4. MedQA and MedMCQA for reasoning stress tests.
-5. SLAKE, CheXpert, or PadChest for an early multimodal prototype.
-6. MIMIC-IV, MIMIC-CXR-JPG, Chest ImaGenome, and EHRXQA only after credentialed access and compliance review.
->>>>>>> 0f3d2b0 ( update agent loop)
+4. WHO/NICE and official international drug sources only as tagged secondary evidence.
+5. MedQA and MedMCQA for reasoning stress tests.
+6. SLAKE, VinDr-CXR, CheXpert, or PadChest for an early multimodal prototype.
+7. MIMIC-IV, MIMIC-CXR-JPG, Chest ImaGenome, and EHRXQA only after credentialed access and compliance review.

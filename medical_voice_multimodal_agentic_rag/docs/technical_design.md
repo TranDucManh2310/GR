@@ -195,25 +195,28 @@ REQUIRE_API_SERVICES=true
 OPENAI_API_KEY=...
 SAFETY_PROVIDER=openai_moderation
 SAFETY_MODERATION_MODEL=omni-moderation-latest
-PHI_PROVIDER=aws_comprehend_medical
+PHI_PROVIDER=azure_ai_language
 PHI_CONFIDENCE_THRESHOLD=0.75
-DOCUMENT_AI_PROVIDER=aws_textract
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=...
-AWS_REGION=us-east-1
+PHI_LANGUAGE=vi
+AZURE_LANGUAGE_ENDPOINT=https://YOUR_LANGUAGE_RESOURCE.cognitiveservices.azure.com
+AZURE_LANGUAGE_API_KEY=...
+DOCUMENT_AI_PROVIDER=azure_document_intelligence
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://YOUR_DOCUMENT_RESOURCE.cognitiveservices.azure.com
+AZURE_DOCUMENT_INTELLIGENCE_API_KEY=...
+AZURE_DOCUMENT_INTELLIGENCE_MODEL=prebuilt-read
 EMBEDDING_PROVIDER=openai
 OPENAI_EMBEDDING_MODEL=text-embedding-3-large
 RETRIEVAL_BACKEND=qdrant_hybrid
 DENSE_WEIGHT=0.65
 SPARSE_WEIGHT=0.35
 USE_MMR_RERANKING=true
-RERANK_CANDIDATE_MULTIPLIER=4
+RERANK_CANDIDATE_MULTIPLIER=6
 MMR_LAMBDA=0.72
 NEURAL_RERANKING_ENABLED=true
-RERANKER_PROVIDER=auto
+RERANKER_PROVIDER=cohere
 RERANKER_MODEL=rerank-v4.0-pro
 VOYAGE_RERANK_MODEL=rerank-2.5
-OPENAI_RERANK_MODEL=gpt-5.5
+OPENAI_RERANK_MODEL=gpt-5.6
 LOCAL_RERANKER_ENABLED=false
 LOCAL_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
 RERANKER_MAX_CANDIDATES=40
@@ -237,13 +240,14 @@ When these keys are absent, `/api/v1/documents/index` returns
 
 Ingest-specific API services:
 
-- `PHI_PROVIDER=aws_comprehend_medical` calls Amazon Comprehend Medical
-  `DetectPHI` before embedding or reranking newly uploaded documents.
-- `DOCUMENT_AI_PROVIDER=aws_textract` calls AWS Textract when local PDF/text
-  parsing cannot extract text, which covers scanned forms and image-like
-  documents.
-- Regex PHI redaction remains as a secondary deterministic guard after the API
-  result; it is not the product de-identification engine.
+- `PHI_PROVIDER=azure_ai_language` calls Azure AI Language PII recognition with
+  document language `vi` before embedding or reranking newly uploaded content.
+- `DOCUMENT_AI_PROVIDER=azure_document_intelligence` calls the Azure
+  `prebuilt-read` model when local PDF/text parsing cannot extract text.
+- Regex redaction remains a secondary deterministic guard for Vietnamese
+  identifiers (CCCD/CMND, BHYT, patient ID, date of birth, phone, and email).
+- AWS Comprehend Medical and Textract remain supported only as explicit legacy
+  provider selections; they are not used by the default Vietnamese profile.
 
 Production target:
 
@@ -274,7 +278,7 @@ Current implementation:
 - Drug-safety sections such as dosage, contraindications, warnings, adverse reactions, and interactions target about 220-word parent chunks and 75-word child chunks.
 - Heading, paragraph, sentence, bullet, dosage, and table-row boundaries are preferred before fixed word windows.
 - Chunks carry medical metadata including `section_type`, `clinical_tags`, `has_table`, `has_dosage`, and `chunk_role`.
-- In `REQUIRE_API_SERVICES=true` product mode, reranking uses only API-backed providers: Cohere `rerank-v4.0-pro` when `COHERE_API_KEY` is configured, Voyage `rerank-2.5` when `VOYAGE_API_KEY` is configured, or OpenAI `gpt-5.5` LLM reranking when only `OPENAI_API_KEY` is configured. Local BGE reranking is reserved for non-product development mode.
+- In `REQUIRE_API_SERVICES=true` product mode, the default reranker is Cohere `rerank-v4.0-pro`; Voyage `voyage-multimodal-3.5` is dedicated to visual embeddings and OpenAI `gpt-5.6` handles reasoning. Local BGE reranking is reserved for non-product development mode.
 - External rerank providers receive query text and candidate snippets, so PHI-bearing deployments require de-identification or a suitable data-use agreement.
 
 ## Local Dataset Layout
