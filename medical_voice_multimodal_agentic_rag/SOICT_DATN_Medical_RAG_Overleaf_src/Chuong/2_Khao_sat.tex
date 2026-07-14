@@ -1,0 +1,128 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày quá trình khảo sát bài toán và phân tích yêu cầu cho hệ thống. Nội dung chương bắt đầu từ hiện trạng các công cụ nhận dạng tiếng nói, chatbot y tế và hệ thống RAG, sau đó xác định các tác nhân, chức năng chính, quy trình nghiệp vụ và yêu cầu phi chức năng.
+
+\section{Khảo sát hiện trạng}
+\label{section:2.1}
+
+Các hệ thống chatbot thông thường có thể tiếp nhận câu hỏi tự nhiên và sinh câu trả lời nhanh, nhưng thường thiếu khả năng dẫn nguồn hoặc kiểm tra mức độ bám sát tài liệu. Trong lĩnh vực y tế, điều này là một hạn chế quan trọng vì người dùng cần biết câu trả lời được suy ra từ guideline, tài liệu thuốc hay tài liệu nội bộ nào. Một số hệ thống RAG truyền thống đã giải quyết phần nào vấn đề này bằng cách tìm kiếm tài liệu trước khi sinh câu trả lời. Tuy nhiên, pipeline truy xuất một lần dễ thất bại khi câu hỏi mơ hồ, thiếu ngữ cảnh hoặc cần truy xuất nhiều bước.
+
+Ở phía nhận dạng tiếng nói, các mô hình ASR có khả năng nhận dạng đa ngôn ngữ tốt nhờ được huấn luyện trên dữ liệu quy mô lớn \cite{radford2022whisper}. Tuy nhiên, tiếng Việt y tế có nhiều đặc thù như dấu thanh, cách đọc tên thuốc nước ngoài, từ viết tắt, đơn vị xét nghiệm và hiện tượng trộn tiếng Việt với tiếng Anh. PhoWhisper được công bố như một hướng tiếp cận cải thiện ASR tiếng Việt bằng cách fine-tune từ Whisper trên dữ liệu tiếng Việt đa dạng \cite{le2024phowhisper}. Bên cạnh đó, VietMed cung cấp tập dữ liệu và benchmark cho nhận dạng tiếng nói tiếng Việt trong miền y tế, nhấn mạnh khó khăn về thiếu dữ liệu y tế công khai và sự đa dạng về giọng nói, bệnh, vai trò người nói và điều kiện ghi âm \cite{leduc2024vietmed}.
+
+Từ khảo sát trên, hệ thống trong đồ án cần kết hợp ba đặc điểm. Thứ nhất, thành phần STT phải thích nghi với tiếng Việt y tế thay vì chỉ sử dụng mô hình tổng quát. Thứ hai, thành phần hỏi đáp phải dựa trên tài liệu truy xuất và thể hiện bằng chứng. Thứ ba, giao diện phải cho phép người dùng quan sát được cả kết quả cuối cùng và quá trình agent thao tác.
+
+\subsection{Khoảng trống nghiên cứu của đề tài}
+\label{subsection:2.1.1}
+
+Từ các công trình và hệ thống đã khảo sát, có thể thấy khoảng trống của đề tài nằm ở giao điểm giữa ASR tiếng Việt, miền y tế và sử dụng transcript trong hệ thống hỏi đáp có bằng chứng. Các mô hình ASR cung cấp nền tảng mạnh cho nhận dạng tiếng nói, nhưng mô hình tổng quát không tối ưu riêng cho các cụm từ có rủi ro cao trong y tế như tên thuốc, liều lượng, xét nghiệm và chẩn đoán. Các benchmark y tế tiếng Việt như VietMed giúp định hình bài toán, nhưng để đưa vào một hệ thống downstream, kết quả STT cần được đánh giá theo lỗi có ý nghĩa lâm sàng chứ không chỉ theo WER trung bình.
+
+Vì vậy, đồ án không chỉ đặt câu hỏi ``mô hình có giảm WER hay không'', mà còn đặt câu hỏi ``mô hình có giảm các lỗi có nguy cơ làm sai truy vấn y tế hay không''. Đây là lý do đồ án đề xuất thêm Medical Term Error Rate, Medication Error Rate và Dosage/Unit Error Rate. Những chỉ số này giúp phân biệt lỗi ít ảnh hưởng như dấu câu với lỗi nghiêm trọng như nhận sai tên thuốc hoặc sai đơn vị liều.
+
+Khoảng trống thứ hai nằm ở việc triển khai Agentic RAG trong bối cảnh y tế. Nhiều hệ thống RAG truyền thống chủ yếu thực hiện truy xuất tài liệu một lần dựa trên truy vấn ban đầu, sau đó sinh câu trả lời từ các đoạn văn bản được tìm thấy. Cách tiếp cận này còn hạn chế khi xử lý các câu hỏi y tế phức tạp, vì một truy vấn của người dùng có thể bao gồm nhiều ý định khác nhau như mô tả triệu chứng, hỏi về thuốc, tra cứu chuyên khoa, kiểm tra lịch khám hoặc xác minh thông tin bảo hiểm.
+
+Do đó, đồ án tập trung triển khai Agentic RAG như một quy trình suy luận nhiều bước. Thay vì chỉ truy xuất và trả lời trực tiếp, agent sẽ phân tích yêu cầu, lập kế hoạch xử lý, lựa chọn công cụ phù hợp, viết lại truy vấn khi cần, truy xuất tri thức từ các nguồn liên quan, kiểm tra mức độ phù hợp của bằng chứng và tạo câu trả lời có căn cứ. Cách triển khai này giúp hệ thống linh hoạt hơn trong các tình huống y tế thực tế, đồng thời giảm nguy cơ trả lời thiếu cơ sở hoặc suy diễn ngoài dữ liệu.
+\section{Tổng quan chức năng}
+\label{section:2.2}
+
+Hệ thống có ba nhóm tác nhân chính. Người dùng lâm sàng hoặc người dùng tra cứu có thể thu âm, tải âm thanh, upload tài liệu tạm trong phiên và đặt câu hỏi. Quản trị viên có thể upload tài liệu nguồn lâu dài, làm mới chỉ mục và kiểm tra danh sách nguồn đã lập chỉ mục. Agent y tế là tác nhân phần mềm thực hiện phân loại an toàn, viết lại truy vấn, truy xuất tài liệu, tổng hợp câu trả lời và trả về trace.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.2cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Tác nhân} & \textbf{Vai trò} & \textbf{Nhóm thao tác chính} \\
+\midrule
+Người dùng & Người sử dụng hệ thống để chuyển đổi giọng nói, tra cứu tài liệu và hỏi đáp trên nguồn tri thức y tế. & Thu âm hoặc upload audio, xem transcript, gửi transcript sang RAG, upload tài liệu tạm, đặt câu hỏi, xem citations và trace. \\
+Quản trị viên & Người quản lý nguồn tri thức lâu dài của hệ thống. & Upload guideline hoặc tài liệu đã kiểm duyệt, kiểm tra indexed sources, cấu hình token và làm mới chỉ mục khi cần. \\
+Agent y tế & Thành phần phần mềm điều phối các bước truy xuất và sinh câu trả lời. & Safety triage, query rewrite, search child chunks, retrieve parent chunks, answer synthesis, grounding verification. \\
+\bottomrule
+\end{tabularx}
+\caption{Các tác nhân chính trong hệ thống}
+\label{table:actors}
+\end{table}
+
+\subsection{Biểu đồ use case tổng quát}
+\label{subsection:2.2.1}
+
+Các use case mức cao của hệ thống gồm: chuyển đổi giọng nói y tế thành văn bản, gửi transcript sang Agentic RAG, đặt câu hỏi trên tài liệu lâm sàng, upload tài liệu tạm trong phiên, kết thúc phiên và xóa tài liệu tạm, quản lý tài liệu nguồn lâu dài, xem nguồn trích dẫn và xem trace của agent. Ba tác nhân chính trong mô hình use case là Người dùng, Quản trị viên và Agent y tế.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{1.2cm}p{4.2cm}Y p{3.0cm}}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Mã} & \textbf{Use case} & \textbf{Mô tả tóm tắt} & \textbf{Tác nhân chính} \\
+\midrule
+UC01 & Chuyển đổi giọng nói y tế & Thu âm hoặc tải lên file audio, chạy ASR và hiển thị transcript đã chuẩn hóa. & Người dùng \\
+UC02 & Gửi transcript sang RAG & Chuyển nội dung transcript sau STT sang ô câu hỏi của Agentic RAG để tiếp tục tra cứu. & Người dùng \\
+UC03 & Hỏi đáp trên tài liệu lâm sàng & Đặt câu hỏi, chọn nguồn, nhận câu trả lời có citations, grounding và trace. & Người dùng\\
+UC04 & Upload tài liệu tạm & Tải tài liệu riêng vào session hiện tại và dùng làm nguồn truy xuất tạm thời. & Người dùng \\
+UC05 & Kết thúc session & Xóa tài liệu tạm, reset hội thoại và tạo conversation id mới. & Người dùng \\
+UC06 & Quản trị nguồn tri thức & Upload tài liệu đã kiểm duyệt vào corpus lâu dài bằng admin token. & Quản trị viên \\
+\bottomrule
+\end{tabularx}
+\caption{Danh sách use case tổng quát}
+\label{table:usecase-list}
+\end{table}
+
+\subsection{Quy trình nghiệp vụ}
+\label{subsection:2.2.2}
+
+Quy trình sử dụng phổ biến bắt đầu khi người dùng ghi âm hoặc tải lên một file âm thanh y tế. Hệ thống STT xử lý âm thanh miền y tế, trả về transcript, phiên bản chuẩn hóa và các thực thể lâm sàng. Nếu người dùng muốn tra cứu thêm, transcript được chuyển sang workspace Agentic RAG. Tại đây, người dùng có thể chọn nguồn tài liệu có sẵn hoặc upload tài liệu tạm thời cho phiên hiện tại. Agent kiểm tra an toàn câu hỏi, viết lại truy vấn nếu cần, truy xuất tài liệu, tổng hợp câu trả lời và hiển thị nguồn. Khi người dùng kết thúc phiên, các tài liệu tạm thời được xóa khỏi chỉ mục để tránh lưu giữ dữ liệu ngoài ý muốn.
+
+\section{Đặc tả chức năng}
+\label{section:2.3}
+
+\subsection{Chuyển đổi giọng nói y tế thành văn bản}
+
+Tiền điều kiện của chức năng là người dùng có file âm thanh hợp lệ hoặc cấp quyền microphone cho trình duyệt. Luồng chính gồm các bước: người dùng chọn ghi âm trực tiếp hoặc upload file, hệ thống gửi âm thanh tới backend, STT service tiền xử lý và gọi mô hình ASR, hệ thống chuẩn hóa transcript và trích xuất thực thể, cuối cùng giao diện hiển thị văn bản và cho phép chuyển sang RAG. Hậu điều kiện là transcript được tạo trong phiên làm việc hiện tại, không tự động trở thành nguồn tri thức nếu người dùng chưa gửi sang RAG.
+
+\subsection{Hỏi đáp trên tài liệu lâm sàng}
+
+Tiền điều kiện là hệ thống đã có ít nhất một nguồn tài liệu được lập chỉ mục hoặc người dùng đã upload tài liệu tạm. Luồng chính gồm: người dùng nhập câu hỏi, frontend gửi câu hỏi kèm conversation id và bộ lọc nguồn, backend phân loại an toàn y tế, viết lại truy vấn, tìm kiếm child chunks, lấy parent chunks, tổng hợp câu trả lời, kiểm tra grounding và trả về citations. Hậu điều kiện là người dùng nhận được câu trả lời tiếng Việt, danh sách nguồn trích dẫn và trace của agent.
+
+\subsection{Upload tài liệu tạm theo session}
+
+Chức năng này cho phép người dùng không có quyền quản trị vẫn có thể đưa tài liệu riêng vào phiên hỏi đáp. Người dùng chọn file PDF, TXT, MD hoặc JSON; backend trích xuất text, ẩn thông tin định danh tiềm ẩn, chia chunk và thêm vào chỉ mục với metadata chứa conversation id. Tài liệu này được gắn nhãn tạm thời và được chọn làm nguồn truy xuất trong giao diện. Khi người dùng bấm kết thúc phiên, backend xóa tất cả tài liệu tạm gắn với conversation id đó khỏi chỉ mục.
+
+\subsection{Quản lý tài liệu nguồn lâu dài}
+
+Quản trị viên có thể upload tài liệu nguồn bằng admin token. Khác với tài liệu tạm, tài liệu quản trị được xem là nguồn tri thức lâu dài của hệ thống và vẫn tồn tại sau khi người dùng kết thúc phiên. Chức năng này phù hợp cho guideline, tài liệu thuốc, quy trình nội bộ hoặc tài liệu giáo dục bệnh nhân đã được kiểm duyệt.
+
+\section{Yêu cầu phi chức năng}
+\label{section:2.4}
+
+Hệ thống cần đảm bảo tính dễ sử dụng trên cả máy tính và điện thoại. Các thao tác quan trọng như thu âm, upload âm thanh, đặt câu hỏi và xem nguồn phải hiển thị rõ ràng trên màn hình nhỏ. Hệ thống cần có khả năng mở rộng theo backend service, trong đó STT, retrieval, LLM và vector database có thể được thay thế hoặc cấu hình độc lập.
+
+Về an toàn y tế, hệ thống không được đưa ra chẩn đoán chắc chắn hoặc y lệnh điều trị. Các câu hỏi liên quan đến cấp cứu, thông tin định danh cá nhân, thay đổi thuốc hoặc liều lượng phải được định tuyến qua guardrail. Về quyền riêng tư, tài liệu tạm do người dùng upload phải được xóa khi kết thúc phiên. Về khả năng kiểm chứng, câu trả lời cần đi kèm citations, evidence status và trace để người dùng hiểu hệ thống đã dùng nguồn nào và thực hiện bước nào.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.2cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Nhóm yêu cầu} & \textbf{Yêu cầu cụ thể} & \textbf{Cách đáp ứng trong hệ thống} \\
+\midrule
+Tính đúng đắn & Transcript phải giữ đúng thuật ngữ y tế, tên thuốc, xét nghiệm và số liệu quan trọng. & Đánh giá bằng MTER/MER/DUER/WER/CER. \\
+Tính kiểm chứng & Câu trả lời y tế cần có nguồn và trạng thái bằng chứng. & Agentic RAG trả về citations, evidence status, grounding và trace. \\
+An toàn y tế & Hệ thống không tự chẩn đoán hoặc ra y lệnh; câu hỏi nguy cơ phải được định tuyến. & Safety triage với các nhóm emergency, diagnosis, medication, PHI, unclear và normal. \\
+Quyền riêng tư & Tài liệu riêng của người dùng không được lưu lâu dài ngoài ý muốn. & Session documents gắn conversation id và được xóa khi người dùng kết thúc session. \\
+Khả dụng & Giao diện dùng được trên desktop và mobile. & Layout responsive, các vùng scroll độc lập và nút thao tác có kích thước phù hợp. \\
+Mở rộng & Có thể thay provider STT, LLM, embedding hoặc vector database. & Backend tách service theo trách nhiệm và dùng cấu hình môi trường. \\
+\bottomrule
+\end{tabularx}
+\caption{Yêu cầu phi chức năng và cách đáp ứng}
+\label{table:non-functional}
+\end{table}
+
+\section{Kết chương}
+\label{section:2.5}
+
+Chương 2 đã khảo sát hiện trạng các hướng tiếp cận liên quan đến chatbot y tế, RAG, nhận dạng tiếng nói tiếng Việt và pipeline STT hybrid trong miền chuyên biệt. Từ khảo sát này, chương đã xác định các tác nhân, use case chính, quy trình nghiệp vụ và yêu cầu phi chức năng của hệ thống. Các yêu cầu quan trọng nhất gồm độ chính xác của transcript y tế, khả năng kiểm chứng câu trả lời, an toàn y tế, quyền riêng tư của tài liệu người dùng và khả năng sử dụng trên nhiều thiết bị. Những yêu cầu này là đầu vào trực tiếp cho Chương 3, nơi báo cáo trình bày các nền tảng lý thuyết và công nghệ được lựa chọn để hiện thực hóa hệ thống.
+
+\end{document}

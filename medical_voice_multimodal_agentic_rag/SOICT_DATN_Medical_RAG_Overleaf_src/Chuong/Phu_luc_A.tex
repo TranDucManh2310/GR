@@ -1,0 +1,41 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Phụ lục này mô tả thêm một số chi tiết kỹ thuật phục vụ quá trình triển khai và kiểm thử hệ thống.
+
+\section{Danh sách API chính}
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{2.2cm}p{4.4cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Phương thức} & \textbf{Endpoint} & \textbf{Ý nghĩa} \\
+\midrule
+GET & \texttt{/api/v1/health} & Kiểm tra trạng thái backend và số lượng tài liệu trong chỉ mục. \\
+GET & \texttt{/api/v1/documents} & Lấy danh sách nguồn tài liệu đang có trong hệ thống. \\
+POST & \texttt{/api/v1/stt/transcribe} & Nhận file âm thanh và trả về transcript, transcript chuẩn hóa, bản dịch và thực thể lâm sàng. \\
+POST & \texttt{/api/v1/chat} & Gửi câu hỏi tới Agentic RAG và nhận câu trả lời có citations, safety, grounding và trace. \\
+POST & \texttt{/api/v1/upload\_pdf} & Upload tài liệu lâu dài dành cho quản trị viên. \\
+POST & \texttt{/api/v1/session/documents/ingest} & Upload tài liệu tạm thời trong một phiên người dùng. \\
+POST & \texttt{/api/v1/session/end} & Kết thúc phiên, xóa tài liệu tạm và reset bộ nhớ hội thoại. \\
+\bottomrule
+\end{tabularx}
+\caption{Danh sách API chính của hệ thống}
+\end{table}
+
+\section{Cấu trúc phản hồi STT}
+
+Phản hồi của endpoint STT gồm nhiều trường nhằm phục vụ cả hiển thị và xử lý phía sau. Trường \texttt{text} lưu transcript gốc do mô hình sinh ra. Trường \texttt{normalized\_text} lưu transcript đã qua chuẩn hóa thuật ngữ. Trường \texttt{english\_text} và \texttt{normalized\_english\_text} hỗ trợ các workflow cần tiếng Anh. Trường \texttt{clinical\_entities} chứa các thực thể như triệu chứng, chẩn đoán, thuốc, liều, xét nghiệm, thủ thuật, bộ phận cơ thể và thông tin định danh tiềm ẩn. Trường \texttt{warnings} giúp báo cho frontend biết các cảnh báo như provider chưa cấu hình hoặc âm thanh không có nội dung.
+
+\section{Cấu trúc phản hồi Agentic RAG}
+
+Phản hồi của endpoint chat gồm câu trả lời, nhóm an toàn, intent lâm sàng, trạng thái bằng chứng, danh sách citations, câu hỏi gợi ý và trace. Trace là một dictionary ghi lại các bước quan trọng như safety triage, query rewrite, tool calls, số lượng chunk truy xuất và chế độ sinh câu trả lời. Cấu trúc này giúp frontend hiển thị agent process mà không cần phân tích lại log backend.
+
+\section{Gợi ý bộ kiểm thử STT y tế}
+
+Bộ kiểm thử STT nên bao gồm các nhóm câu sau. Nhóm thứ nhất là câu chứa triệu chứng thường gặp như đau ngực, khó thở, sốt, ho, đau bụng và chóng mặt. Nhóm thứ hai là câu chứa tên thuốc và liều lượng như insulin, aspirin, warfarin, paracetamol, miligam, mililit và số lần dùng trong ngày. Nhóm thứ ba là câu chứa xét nghiệm và chỉ số như HbA1c, creatinine, glucose máu, huyết áp và SpO2. Nhóm thứ tư là câu hội thoại pha trộn Việt-Anh, vì đây là hiện tượng phổ biến khi đọc tên thuốc, xét nghiệm hoặc viết tắt trong môi trường lâm sàng.
+
+
+\end{document}

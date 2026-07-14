@@ -4,9 +4,20 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+from openai import AsyncOpenAI
+from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.services.service_errors import ServiceConfigurationError
+
+
+class OpenAIPhiEntity(BaseModel):
+    text: str = Field(description="Exact sensitive substring copied from the input")
+    category: str = Field(description="Short PII or PHI category such as PERSON, ADDRESS, or MEDICAL_RECORD")
+
+
+class OpenAIPhiResult(BaseModel):
+    entities: list[OpenAIPhiEntity] = Field(default_factory=list)
 
 
 class PhiFilterService:
@@ -60,6 +71,13 @@ class PhiFilterService:
         provider = self.provider()
         if provider in {"none", "off", "disabled", "local", "regex"}:
             return ["API_PHI_PROVIDER_REQUIRED"] if self.settings.require_api_services else []
+        if provider in {"openai", "openai_phi"}:
+            missing = []
+            if not self.settings.openai_api_key:
+                missing.append("OPENAI_API_KEY")
+            if not self.settings.openai_phi_model:
+                missing.append("OPENAI_PHI_MODEL")
+            return missing
         if provider in {"azure_ai_language", "azure_language", "azure_pii"}:
             missing = []
             if not self.settings.azure_language_endpoint:
@@ -96,6 +114,36 @@ class PhiFilterService:
         if provider in {"none", "off", "disabled", "local", "regex"}:
             redacted = self.redact(text)
             return redacted, self._rule_warning(text, redacted)
+        if provider in {"openai", "openai_phi"}:
+            missing = self.missing_config()
+            if missing:
+                raise ServiceConfigurationError(f"PHI provider is not configured. Missing: {', '.join(missing)}")
+
+            # Remove deterministic identifiers before sending the remaining text
+            # to the model. OpenAI then detects contextual entities such as names
+            # and addresses that are difficult to cover reliably with regexes.
+            rule_redacted = self.redact(text)
+            try:
+                redacted, count = await self._redact_with_openai(rule_redacted)
+            except ServiceConfigurationError:
+                raise
+            except Exception as exc:
+                if self.settings.require_api_services:
+                    raise ServiceConfigurationError(
+                        f"OpenAI PHI detection request failed: {type(exc).__name__}"
+                    ) from exc
+                return rule_redacted, [
+                    f"PHI API failed ({type(exc).__name__}); used regex redaction fallback.",
+                    *self._rule_warning(text, rule_redacted),
+                ]
+
+            layered = self.redact(redacted)
+            warnings = []
+            if count:
+                warnings.append(f"PHI provider: OpenAI redacted {count} contextual entity value(s).")
+            warnings.extend(self._rule_warning(text, rule_redacted))
+            warnings.extend(self._rule_warning(redacted, layered))
+            return layered, list(dict.fromkeys(warnings))
         if provider in {"azure_ai_language", "azure_language", "azure_pii"}:
             missing = self.missing_config()
             if missing:
@@ -148,6 +196,54 @@ class PhiFilterService:
             return layered, warnings
 
         raise ServiceConfigurationError(f"Unsupported PHI_PROVIDER: {self.settings.phi_provider}")
+
+    async def _redact_with_openai(self, text: str) -> tuple[str, int]:
+        client = self._openai_client()
+        entities: list[OpenAIPhiEntity] = []
+        for _offset, chunk in self._chunk_text(text, max_chars=12000):
+            response = await client.responses.parse(
+                model=self.settings.openai_phi_model,
+                input=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Detect personally identifiable information and protected health information in Vietnamese "
+                            "or English medical text. Return only exact substrings that occur verbatim in the input. "
+                            "Include patient/person names, addresses, organizations when identifying a patient, dates "
+                            "linked to a person, account or record identifiers, and other contextual identifiers. "
+                            "Do not return existing [REDACTED_*] placeholders, generic medical terms, diagnoses, "
+                            "medications, dosages, or ordinary non-identifying dates."
+                        ),
+                    },
+                    {"role": "user", "content": chunk},
+                ],
+                text_format=OpenAIPhiResult,
+            )
+            parsed = response.output_parsed
+            if parsed is None:
+                raise ServiceConfigurationError("OpenAI PHI detection returned no structured output.")
+            entities.extend(parsed.entities)
+
+        redacted = text
+        applied = 0
+        unique_entities = {
+            (entity.text.strip(), self._safe_label(entity.category))
+            for entity in entities
+            if entity.text.strip() and not entity.text.strip().startswith("[REDACTED_")
+        }
+        for value, label in sorted(unique_entities, key=lambda item: len(item[0]), reverse=True):
+            pattern = re.compile(re.escape(value), re.IGNORECASE)
+            redacted, replacements = pattern.subn(f"[REDACTED_{label}]", redacted)
+            applied += replacements
+        return redacted, applied
+
+    def _openai_client(self):
+        if self._client_factory is not None:
+            return self._client_factory()
+        kwargs: dict[str, str] = {"api_key": self.settings.openai_api_key}
+        if self.settings.openai_base_url:
+            kwargs["base_url"] = self.settings.openai_base_url
+        return AsyncOpenAI(**kwargs)
 
     async def _redact_with_azure(self, text: str) -> tuple[str, int]:
         endpoint = self.settings.azure_language_endpoint.rstrip("/")

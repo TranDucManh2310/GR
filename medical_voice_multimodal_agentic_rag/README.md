@@ -100,17 +100,12 @@ REQUIRE_API_SERVICES=true
 OPENAI_API_KEY=...
 SAFETY_PROVIDER=openai_moderation
 SAFETY_MODERATION_MODEL=omni-moderation-latest
-PHI_PROVIDER=azure_ai_language
+PHI_PROVIDER=openai
+OPENAI_PHI_MODEL=gpt-5.6
 PHI_CONFIDENCE_THRESHOLD=0.75
 PHI_LANGUAGE=vi
-AZURE_LANGUAGE_ENDPOINT=https://YOUR_LANGUAGE_RESOURCE.cognitiveservices.azure.com
-AZURE_LANGUAGE_API_KEY=...
-AZURE_LANGUAGE_API_VERSION=2025-11-01
-DOCUMENT_AI_PROVIDER=azure_document_intelligence
-AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://YOUR_DOCUMENT_RESOURCE.cognitiveservices.azure.com
-AZURE_DOCUMENT_INTELLIGENCE_API_KEY=...
-AZURE_DOCUMENT_INTELLIGENCE_API_VERSION=2024-11-30
-AZURE_DOCUMENT_INTELLIGENCE_MODEL=prebuilt-read
+DOCUMENT_AI_PROVIDER=openai
+OPENAI_DOCUMENT_MODEL=gpt-5.6
 CHAT_MODEL=gpt-5.6
 OPENAI_REASONING_EFFORT=high
 STT_MODEL=gpt-4o-transcribe
@@ -168,13 +163,13 @@ to multimodal image embeddings in the default profile. Do not
 send PHI-bearing snippets to external rerank providers unless your deployment
 has the appropriate data-use approval.
 
-Document ingest now has two external API gates before indexing:
-`DOCUMENT_AI_PROVIDER=azure_document_intelligence` uses the `prebuilt-read`
-model for scanned/image-like Vietnamese documents when local parsing finds no
-embedded text, and `PHI_PROVIDER=azure_ai_language` detects Vietnamese PII
-before the content is embedded or reranked. Vietnamese regex rules remain a
-secondary guard for medical identifiers such as CCCD/CMND, BHYT, patient ID,
-date of birth, phone, and email. Chunking, lexical/BM25-style scoring,
+Document ingest now has two OpenAI-backed gates before indexing:
+`DOCUMENT_AI_PROVIDER=openai` sends scanned/image-like documents or PDFs with
+no embedded text to the configured vision-capable OpenAI model, and
+`PHI_PROVIDER=openai` uses structured output to detect contextual Vietnamese
+PII/PHI. Deterministic Vietnamese regex rules run before and after the model as
+a guard for medical identifiers such as CCCD/CMND, BHYT, patient ID, date of
+birth, phone, and email. Chunking, lexical/BM25-style scoring,
 MMR diversification, cache, and audit writing remain internal deterministic
 infrastructure unless you replace their storage/observability backend.
 
@@ -321,8 +316,8 @@ At this point the project is a product-ready MVP, not a regulated clinical
 device. Before a real deployment, complete these gates:
 
 1. Put real secrets in `backend/.env`, especially `OPENAI_API_KEY`,
-   `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `QDRANT_URL`,
-   `QDRANT_API_KEY`, and a strong `ADMIN_TOKEN`.
+   `COHERE_API_KEY`, `VOYAGE_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and a
+   strong `ADMIN_TOKEN`.
 2. Ingest the approved medical corpus and confirm `/api/v1/health/ready`
    returns `ready`.
 3. Run evaluation for groundedness, citation accuracy, medical-term STT errors,

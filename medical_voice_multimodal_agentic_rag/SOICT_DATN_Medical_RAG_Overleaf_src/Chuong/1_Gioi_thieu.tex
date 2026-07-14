@@ -1,0 +1,43 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày bối cảnh hình thành đề tài, mục tiêu nghiên cứu, phạm vi triển khai và định hướng giải pháp tổng thể. Đồ án có hai trục nội dung. Trục thứ nhất là nghiên cứu cải thiện nhận dạng tiếng nói tiếng Việt trong miền y tế. Trục thứ hai là xây dựng chatbot y tế theo hướng ứng dụng, trong đó trọng tâm là cách triển khai Agentic RAG, chia chunk tài liệu lâm sàng, sinh embedding, lưu trữ trong vector database và điều phối agent để trả lời có bằng chứng.
+
+\section{Đặt vấn đề}
+\label{section:1.1}
+
+Trong môi trường y tế, thông tin thường tồn tại dưới nhiều dạng khác nhau như hội thoại giữa bác sĩ và bệnh nhân, ghi chú lâm sàng, hướng dẫn điều trị, tài liệu thuốc, báo cáo xét nghiệm và các quy trình nội bộ.
+
+Các mô hình ngôn ngữ lớn có khả năng sinh câu trả lời tự nhiên, nhưng trong miền y tế, câu trả lời không có nguồn kiểm chứng có thể gây rủi ro. Một hệ thống hỗ trợ y tế không nên chỉ trả lời dựa trên tri thức nội tại của mô hình, mà cần truy xuất tài liệu được kiểm soát, hiển thị nguồn dẫn và cho phép người dùng kiểm tra quá trình agent đi đến câu trả lời. Đồng thời, khi đầu vào là âm thanh tiếng Việt, hệ thống cần một thành phần nhận dạng tiếng nói phù hợp với miền y tế. Các mô hình nhận dạng tiếng nói tổng quát có thể nhận diện tốt hội thoại phổ thông, nhưng vẫn dễ nhầm lẫn ở các cụm từ chuyên ngành, tên bệnh, tên thuốc, đơn vị xét nghiệm và cách đọc pha trộn Việt-Anh.
+
+Từ thực tế đó, đề tài lựa chọn nghiên cứu một pipeline nhận dạng tiếng nói y tế tiếng Việt và tích hợp pipeline này vào một hệ thống Agentic RAG. Hệ thống hướng tới vai trò hỗ trợ tra cứu thông tin, hỗ trợ giáo dục bệnh nhân và hỗ trợ xử lý tài liệu, không thay thế bác sĩ hoặc quy trình chuyên môn tại cơ sở y tế.
+
+\section{Mục tiêu và phạm vi đề tài}
+\label{section:1.2}
+
+Mục tiêu chính của đồ án là nghiên cứu và thiết kế phương pháp cải thiện mô hình nhận dạng tiếng nói tiếng Việt cho miền y tế. Song song với đó, đồ án xây dựng chatbot y tế theo hướng ứng dụng để đưa vào một hệ thống hỏi đáp có dẫn nguồn, với các thành phần kỹ thuật rõ ràng như document ingestion, medical-aware chunking, embedding, vector database, retrieval tools, agent graph và grounding verification.
+
+Phạm vi của đề tài gồm ba nhóm chính. Nhóm thứ nhất là nghiên cứu STT cho âm thanh tiếng Việt trong bối cảnh y tế, bao gồm thu âm hoặc upload audio, nhận dạng văn bản, chuẩn hóa thuật ngữ và trích xuất thực thể lâm sàng. Nhóm thứ hai là chatbot Agentic RAG theo hướng ứng dụng, bao gồm ingest tài liệu, chunking theo cấu trúc y tế, embedding, vector database, metadata filter, truy xuất child-parent chunks, tổng hợp câu trả lời và kiểm tra bằng chứng. Nhóm thứ ba là giao diện và quản lý tài liệu phục vụ trình diễn hệ thống, trong đó người dùng có thể quan sát transcript, citations, grounding và trace của agent.
+
+Đề tài không đặt mục tiêu xây dựng một hệ thống chẩn đoán tự động. Các phản hồi của hệ thống chỉ mang tính hỗ trợ thông tin, cần được đặt trong ngữ cảnh có chuyên môn và không thay thế tư vấn y tế trực tiếp. Đồ án cũng không xử lý dữ liệu bệnh án thật chứa thông tin định danh nếu chưa có quy trình tuân thủ quyền riêng tư và phê duyệt sử dụng dữ liệu.
+
+\section{Định hướng giải pháp}
+\label{section:1.3}
+
+Giải pháp của đồ án được xây dựng theo hướng nghiên cứu-thực nghiệm. Với nhận dạng tiếng nói, hệ thống sử dụng một mô hình nhận dạng tiếng Việt phát triển từ kiến trúc ASR, sau đó fine-tune thêm với dữ liệu miền y tế để giảm lỗi ở thuật ngữ chuyên ngành. Đồ án không khẳng định một mô hình là tốt nhất tuyệt đối trong mọi điều kiện; thay vào đó, lựa chọn mô hình làm backbone mạnh cho tiếng Việt và được kiểm chứng lại trên miền y tế bằng thí nghiệm có kiểm soát.
+
+Với chatbot y tế, đồ án sử dụng Retrieval-Augmented Generation để kết hợp mô hình ngôn ngữ với bộ nhớ ngoài là các tài liệu lâm sàng đã lập chỉ mục \cite{lewis2020rag}. Phần này được triển khai theo hướng ứng dụng: tài liệu được trích xuất văn bản, chia chunk theo cấu trúc lâm sàng, gắn metadata, sinh embedding, lưu trong vector database và truy xuất bằng các công cụ của agent. Thay vì pipeline truy xuất một lần, hệ thống triển khai dạng agentic, trong đó agent có các bước kiểm tra an toàn, viết lại truy vấn, gọi công cụ tìm kiếm, lấy ngữ cảnh đầy đủ và kiểm chứng câu trả lời. Cách làm này phù hợp với miền y tế vì người dùng cần biết câu trả lời dựa vào tài liệu nào, mức độ bằng chứng ra sao và hệ thống đã thực hiện các bước nào trước khi trả lời.
+
+Với giao diện, hệ thống được thiết kế theo hướng sản phẩm vận hành thực tế. Các workflow được tách thành các trang riêng gồm Speech, Agentic RAG và Documents. Người dùng có thể bắt đầu từ âm thanh, chuyển transcript sang RAG, upload tài liệu tạm thời và kết thúc phiên để xóa tài liệu đó khỏi hệ thống. Thiết kế này giúp giảm nhầm lẫn giữa các vai trò: người dùng thông thường dùng tài liệu phiên, còn quản trị viên quản lý nguồn tri thức lâu dài.
+
+\section{Bố cục đồ án}
+\label{section:1.4}
+
+Phần còn lại của báo cáo được tổ chức như sau. Chương 2 trình bày khảo sát liên quan và phân tích bài toán ASR y tế tiếng Việt cùng yêu cầu downstream cho Agentic RAG. Chương 3 giới thiệu cơ sở lý thuyết và phương pháp đề xuất, trong đó tập trung vào cải thiện mô hình ASR trong domain y tế, chỉ số đánh giá lỗi y tế và cách xây dựng agent. Chương 4 mô tả thiết kế thực nghiệm, kiến trúc triển khai, pipeline STT và pipeline Agentic RAG. Chương 5 phân tích các đóng góp nổi bật của đồ án, đặc biệt là pipeline STT y tế, khung đánh giá theo lỗi lâm sàng và agent có trace. Chương 6 tổng kết kết quả đạt được, hạn chế và hướng phát triển tiếp theo.
+
+\section{Kết chương}
+\label{section:1.5}
+
+Chương 1 đã trình bày bối cảnh và lý do cần nghiên cứu nhận dạng tiếng nói tiếng Việt miền y tế. Từ vấn đề lỗi thuật ngữ, lỗi tên thuốc, lỗi liều lượng và nhu cầu hỏi đáp có bằng chứng, chương này đã xác định mục tiêu của đồ án là cải thiện mô hình ASR, sau đó tích hợp transcript vào Agentic RAG có citations, grounding và trace. Các câu hỏi nghiên cứu và phạm vi đã nêu trong chương này là cơ sở để Chương 2 khảo sát liên quan và phân tích bài toán cụ thể hơn.
+
+\end{document}

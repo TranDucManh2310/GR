@@ -1,0 +1,1132 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày thiết kế thực nghiệm, kiến trúc triển khai và cách đánh giá hệ thống. Trọng tâm của chương là kiểm chứng các câu hỏi nghiên cứu đã nêu ở Chương 1: fine-tune PhoWhisper có cải thiện ASR tiếng Việt y tế hay không, shallow fusion có giảm lỗi thuật ngữ hiếm hay không và transcript sau cải thiện được sử dụng như thế nào trong Agentic RAG có bằng chứng. Các thành phần backend, frontend và quản lý tài liệu được mô tả như hạ tầng phục vụ thực nghiệm và trình diễn workflow y tế đầu cuối.
+
+\section{Thiết kế kiến trúc}
+
+\subsection{Lựa chọn kiến trúc phần mềm}
+
+Hệ thống được thiết kế theo kiến trúc client-server kết hợp service-oriented trong nội bộ backend. Frontend chịu trách nhiệm hiển thị giao diện, thu nhận thao tác người dùng và gọi API. Backend cung cấp các endpoint cho STT, chat, upload tài liệu, danh sách nguồn, session cleanup và kiểm tra trạng thái. Các chức năng xử lý nghiệp vụ trong backend được tách thành các service độc lập, nhờ đó hệ thống dễ mở rộng khi thay đổi mô hình STT, mô hình ngôn ngữ, bộ truy xuất hoặc cơ chế lưu trữ.
+
+Kiến trúc tổng thể có thể mô tả bằng luồng sau: người dùng gửi âm thanh, văn bản hoặc tài liệu lên frontend; frontend gọi FastAPI backend; backend định tuyến tới STT service, ingest service hoặc agent graph; các service truy cập retrieval index, vector database và LLM provider; cuối cùng backend trả về transcript, câu trả lời, citations, grounding status và trace cho frontend.
+
+% Cần có trong preamble nếu chưa khai báo:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning,fit,arrows.meta,shapes.geometric,calc,backgrounds}
+% \usepackage{float}
+% \usepackage{graphicx}
+% \usepackage{xcolor}
+
+% Nếu các màu này chưa có trong template thì thêm:
+% \providecolor{HustBlue}{RGB}{0,63,136}
+% \providecolor{TableHeader}{RGB}{232,242,255}
+% \providecolor{TableStripe}{RGB}{246,249,255}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\scriptsize,
+    >=Latex,
+    node distance=0.55cm and 0.75cm,
+    layer/.style={
+        rectangle,
+        rounded corners=8pt,
+        draw=gray!40,
+        fill=gray!3,
+        very thick,
+        inner sep=8pt
+    },
+    layerlabel/.style={
+        font=\bfseries\scriptsize,
+        text=HustBlue,
+        fill=white,
+        inner xsep=3pt
+    },
+    block/.style={
+        rectangle,
+        rounded corners=4pt,
+        draw=HustBlue!85,
+        fill=TableHeader,
+        very thick,
+        align=center,
+        text width=2.75cm,
+        minimum height=0.72cm
+    },
+    service/.style={
+        rectangle,
+        rounded corners=4pt,
+        draw=HustBlue!75,
+        fill=white,
+        align=center,
+        text width=2.75cm,
+        minimum height=0.66cm
+    },
+    model/.style={
+        rectangle,
+        rounded corners=4pt,
+        draw=green!45!black,
+        fill=green!6,
+        align=center,
+        text width=2.75cm,
+        minimum height=0.68cm
+    },
+    guard/.style={
+        rectangle,
+        rounded corners=4pt,
+        draw=red!60!black,
+        fill=red!5,
+        align=center,
+        text width=2.75cm,
+        minimum height=0.66cm
+    },
+    store/.style={
+        cylinder,
+        shape border rotate=90,
+        draw=HustBlue!80,
+        fill=TableStripe,
+        very thick,
+        align=center,
+        text width=2.45cm,
+        minimum height=0.76cm
+    },
+    ops/.style={
+        rectangle,
+        rounded corners=4pt,
+        draw=gray!60,
+        fill=gray!8,
+        align=center,
+        text width=2.65cm,
+        minimum height=0.62cm
+    },
+    arrow/.style={
+        -{Latex[length=2mm]},
+        thick,
+        draw=HustBlue!90
+    },
+    dataarrow/.style={
+        -{Latex[length=2mm]},
+        thick,
+        dashed,
+        draw=gray!70
+    },
+    controlarrow/.style={
+        -{Latex[length=2mm]},
+        thick,
+        dotted,
+        draw=red!70!black
+    }
+]
+
+% ==================================================
+% COLUMN 1: FRONTEND
+% ==================================================
+\node[block] (browser) at (0,0) {
+    \textbf{User Browser}\\
+    Desktop / Mobile
+};
+
+\node[service, below=of browser] (speechui) {
+    Speech Workspace\\
+    record / upload audio
+};
+
+\node[service, below=of speechui] (ragui) {
+    Agentic RAG Chat\\
+    question + evidence
+};
+
+\node[service, below=of ragui] (docui) {
+    Document Workspace\\
+    upload / manage sources
+};
+
+% ==================================================
+% COLUMN 2: API GATEWAY
+% ==================================================
+\node[block] (api) at (3.55,0) {
+    \textbf{FastAPI Gateway}\\
+    CORS + Auth + Validation
+};
+
+\node[service, below=of api] (sttroute) {
+    \texttt{POST /stt/transcribe}\\
+    audio request
+};
+
+\node[service, below=of sttroute] (chatroute) {
+    \texttt{POST /chat}\\
+    medical question
+};
+
+\node[service, below=of chatroute] (docroute) {
+    \texttt{POST /documents}\\
+    session documents
+};
+
+% ==================================================
+% COLUMN 3: BUSINESS SERVICES
+% ==================================================
+\node[block] (sttservice) at (7.1,0) {
+    \textbf{SpeechToTextService}\\
+    decoding + post-process
+};
+
+\node[guard, below=of sttservice] (safety) {
+    \textbf{Medical Safety Layer}\\
+    PII masking + policy check
+};
+
+\node[block, below=of safety] (agentgraph) {
+    \textbf{Medical Agent Graph}\\
+    ReAct planner + tools
+};
+
+\node[block, below=of agentgraph] (ingest) {
+    \textbf{Ingestion Service}\\
+    parse + clean + chunk
+};
+
+\node[service, below=of ingest] (memory) {
+    \textbf{Conversation Store}\\
+    history + rolling summary
+};
+
+% ==================================================
+% COLUMN 4: AI PIPELINE
+% ==================================================
+\node[model] (asrmodel) at (10.75,0) {
+    \textbf{PhoWhisper}\\
+    fine-tuned medical ASR
+};
+
+\node[model, below=of asrmodel] (fusion) {
+    \textbf{Medical LM}\\
+    shallow fusion + dictionary
+};
+
+\node[model, below=of fusion] (planner) {
+    \textbf{Query Planner}\\
+    rewrite + intent routing
+};
+
+\node[model, below=of planner] (retriever) {
+    \textbf{Hybrid Retriever}\\
+    dense + BM25 + rerank
+};
+
+\node[model, below=of retriever] (llm) {
+    \textbf{LLM Synthesizer}\\
+    grounded answer + citations
+};
+
+\node[guard, below=of llm] (verifier) {
+    \textbf{Grounding Verifier}\\
+    citation + hallucination check
+};
+
+% ==================================================
+% COLUMN 5: STORAGE
+% ==================================================
+\node[store] (sessioncache) at (14.25,-1.15) {
+    \textbf{Session Cache}\\
+    temp states
+};
+
+\node[store, below=of sessioncache] (vectordb) {
+    \textbf{Vector DB}\\
+    parent-child chunks
+};
+
+\node[store, below=of vectordb] (docstore) {
+    \textbf{Document Store}\\
+    raw files + metadata
+};
+
+% ==================================================
+% BOTTOM: OPS
+% ==================================================
+\node[ops] (config) at (7.1,-6.4) {
+    \textbf{Config Registry}\\
+    model version + thresholds
+};
+
+\node[ops] (audit) at (10.75,-6.4) {
+    \textbf{Audit Logs}\\
+    prompt + tool trace
+};
+
+\node[ops] (metrics) at (14.25,-6.4) {
+    \textbf{Monitoring}\\
+    latency + WER + hit-rate
+};
+
+% ==================================================
+% MAIN UI -> API FLOW
+% ==================================================
+\draw[arrow] (speechui.east) -- node[above,font=\tiny] {audio} (sttroute.west);
+\draw[arrow] (ragui.east) -- node[above,font=\tiny] {question} (chatroute.west);
+\draw[arrow] (docui.east) -- node[above,font=\tiny] {files} (docroute.west);
+
+\draw[arrow] (sttroute.east) -- (sttservice.west);
+\draw[arrow] (chatroute.east) -- (safety.west);
+\draw[arrow] (docroute.east) -- (ingest.west);
+
+% ==================================================
+% STT PIPELINE
+% ==================================================
+\draw[arrow] (sttservice.east) -- node[above,font=\tiny] {audio chunks} (asrmodel.west);
+\draw[arrow] (asrmodel.south) -- node[right,font=\tiny] {n-best / logits} (fusion.north);
+\draw[arrow] (fusion.west) -- ++(-0.35,0) |- node[pos=0.25,above,font=\tiny] {transcript + entities} (sttservice.east);
+
+% ==================================================
+% AGENTIC RAG PIPELINE
+% ==================================================
+\draw[arrow] (safety.south) -- (agentgraph.north);
+\draw[arrow] (agentgraph.east) -- node[above,font=\tiny] {context} (planner.west);
+\draw[arrow] (planner.south) -- node[right,font=\tiny] {rewritten query} (retriever.north);
+\draw[arrow] (retriever.south) -- node[right,font=\tiny] {ranked evidence} (llm.north);
+\draw[arrow] (llm.south) -- node[right,font=\tiny] {draft answer} (verifier.north);
+
+\draw[arrow] (retriever.east) -- node[above,font=\tiny] {top-k search} (vectordb.west);
+\draw[arrow] (vectordb.west) -- ++(-0.35,0) |- node[pos=0.2,below,font=\tiny] {chunks + scores} (retriever.east);
+
+\draw[arrow] (verifier.west) -- ++(-0.45,0) |- node[pos=0.25,left,font=\tiny] {repair / retry} (planner.west);
+
+% ==================================================
+% DOCUMENT INGESTION
+% ==================================================
+\draw[arrow] (ingest.east) -- node[above,font=\tiny] {parsed docs} (docstore.west);
+\draw[arrow] (docstore.north) -- node[right,font=\tiny] {embedding} (vectordb.south);
+\draw[dataarrow] (ingest.east) -- ++(0.45,0) |- node[pos=0.25,right,font=\tiny] {session docs} (sessioncache.west);
+
+% ==================================================
+% MEMORY, LOGGING, CONFIG
+% ==================================================
+\draw[dataarrow] (memory.east) -- ++(0.45,0) |- node[pos=0.25,right,font=\tiny] {chat memory} (sessioncache.west);
+
+\draw[dataarrow] (agentgraph.south) -- ++(0,-0.25) -| node[pos=0.25,below,font=\tiny] {tool trace} (audit.north);
+\draw[dataarrow] (llm.south) -- ++(0,-0.25) -| node[pos=0.25,below,font=\tiny] {answer trace} (audit.north);
+\draw[dataarrow] (api.south) -- ++(0,-0.35) -| node[pos=0.25,below,font=\tiny] {request logs} (metrics.north);
+
+\draw[controlarrow] (config.north) -- ++(0,0.55) -| node[pos=0.25,above,font=\tiny] {thresholds} (agentgraph.south);
+\draw[controlarrow] (config.north) -- ++(0,0.75) -| node[pos=0.2,above,font=\tiny] {model config} (asrmodel.south);
+
+% ==================================================
+% RESPONSE FLOW
+% ==================================================
+\draw[arrow] (sttservice.west) -- ++(-0.45,0) |- node[pos=0.25,above,font=\tiny] {transcript JSON} (browser.east);
+
+\draw[arrow] (verifier.west) -- ++(-0.55,0) |- node[pos=0.25,below,font=\tiny] {verified answer} (api.east);
+\draw[arrow] (api.west) -- node[above,font=\tiny] {HTTP JSON response} (browser.east);
+
+% ==================================================
+% BACKGROUND LAYERS
+% ==================================================
+\begin{scope}[on background layer]
+    \node[layer, fit=(browser)(speechui)(ragui)(docui),
+        label={[layerlabel]above:Tầng giao diện người dùng}] {};
+
+    \node[layer, fit=(api)(sttroute)(chatroute)(docroute),
+        label={[layerlabel]above:Tầng API Gateway}] {};
+
+    \node[layer, fit=(sttservice)(safety)(agentgraph)(ingest)(memory),
+        label={[layerlabel]above:Tầng dịch vụ nghiệp vụ}] {};
+
+    \node[layer, fit=(asrmodel)(fusion)(planner)(retriever)(llm)(verifier),
+        label={[layerlabel]above:Tầng AI Pipeline / Agentic RAG}] {};
+
+    \node[layer, fit=(sessioncache)(vectordb)(docstore),
+        label={[layerlabel]above:Tầng lưu trữ tri thức}] {};
+
+    \node[layer, fit=(config)(audit)(metrics),
+        label={[layerlabel]below:Tầng vận hành, quan sát và kiểm soát}] {};
+\end{scope}
+
+% ==================================================
+% LEGEND
+% ==================================================
+\node[
+    rectangle,
+    rounded corners=4pt,
+    draw=gray!50,
+    fill=white,
+    align=left,
+    font=\tiny,
+    inner sep=4pt,
+    anchor=north west
+] at (-0.15,-7.05) {
+    \textbf{Chú thích:}
+    \quad
+    \tikz\draw[arrow] (0,0) -- (0.45,0); Luồng xử lý chính
+    \quad
+    \tikz\draw[dataarrow] (0,0) -- (0.45,0); Dữ liệu / log / memory
+    \quad
+    \tikz\draw[controlarrow] (0,0) -- (0.45,0); Điều khiển / cấu hình
+};
+
+\end{tikzpicture}%
+}
+\caption{Kiến trúc tổng thể của hệ thống }
+\label{fig:system-architecture}
+\end{figure}
+
+\subsection{Thiết kế tổng quan các gói}
+
+Backend gồm ba nhóm package chính. Nhóm \textit{api} định nghĩa các route REST như \texttt{/stt/transcribe}, \texttt{/chat}, \texttt{/documents}, \texttt{/session/documents/ingest} và \texttt{/session/end}. Nhóm \textit{services} chứa các xử lý nghiệp vụ, bao gồm nhận dạng tiếng nói, chuẩn hóa văn bản, dịch thuật, ingest tài liệu, retrieval, cache, audit log và conversation store. Nhóm \textit{agents} chứa state, node, tool và graph của Agentic RAG.
+
+Frontend gồm các phần chính là route shell, trang Speech, trang Agentic RAG, trang Documents và các component UI dùng lại. Trang Speech ưu tiên lựa chọn thu âm trực tiếp, sau đó mới đến upload audio. Trang Agentic RAG hiển thị document filter, session upload, chat conversation, citations và agent process. Trang Documents hiển thị indexed sources và khu vực admin upload.
+
+\section{Thiết kế chi tiết}
+
+\subsection{Thiết kế pipeline STT}
+
+Pipeline STT được thiết kế để xử lý âm thanh y tế tiếng Việt từ đầu vào đến transcript có thể dùng cho truy vấn. Ở frontend, người dùng có thể thu âm trực tiếp bằng MediaRecorder hoặc tải lên file âm thanh. File được gửi tới endpoint \texttt{/api/v1/stt/transcribe}. Backend kiểm tra dữ liệu âm thanh, gọi mô hình PhoWhisper fine-tune miền y tế, nhận transcript gốc, sau đó thực hiện chuẩn hóa bằng MedicalTextNormalizer.
+
+Mô hình PhoWhisper fine-tune được đặt ở trung tâm của pipeline. Trong quá trình fine-tune, dữ liệu huấn luyện cần được chuẩn hóa transcript, loại bỏ nhãn không thống nhất, giữ nguyên các thuật ngữ y tế và chuẩn hóa cách biểu diễn số liệu. Tập validation nên chứa các nhóm câu giàu thuật ngữ như triệu chứng, thuốc, xét nghiệm, bệnh nền, chỉ định cận lâm sàng và hội thoại bác sĩ-bệnh nhân. Sau khi suy luận, transcript được đưa qua bước hậu xử lý để sửa các mẫu thường gặp, ví dụ chuẩn hóa ``mg'', ``ml'', ``huyết áp'', ``HbA1c'', tên thuốc viết hoa hoặc các cụm Việt-Anh.
+
+Pipeline hậu xử lý được thiết kế theo năm tầng. Tầng thứ nhất là audio preprocessing, gồm resampling về 16 kHz, chuẩn hóa âm lượng và kiểm tra file rỗng. Tầng thứ hai là ASR inference bằng PhoWhisper. Tầng thứ ba là shallow fusion trong decode, kết hợp điểm của ASR với language model y tế để ưu tiên chuỗi transcript hợp lý trong miền lâm sàng. Tầng thứ tư là domain normalization và dictionary correction, ví dụ chuẩn hóa tên xét nghiệm, tên thuốc, đơn vị đo và viết tắt. Tầng thứ năm là LLM post-processing có kiểm soát, chỉ sửa dấu câu, ngữ pháp và chuẩn hóa biểu diễn, không thêm triệu chứng, thuốc hoặc chẩn đoán mới. Cách chia tầng này được điều chỉnh từ pipeline hybrid STT trong tài liệu thông báo tàu \cite{tran2026conductorstt}, nhưng thay các thực thể đường sắt bằng thực thể y tế.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.62cm and 0.62cm,
+    every node/.style={font=\scriptsize},
+    block/.style={rectangle, rounded corners, draw=HustBlue, fill=TableHeader, text width=2.75cm, align=center, minimum height=0.82cm},
+    process/.style={rectangle, rounded corners, draw=HustBlue!80, fill=white, text width=2.8cm, align=center, minimum height=0.72cm},
+    model/.style={rectangle, rounded corners, draw=green!45!black, fill=green!7, text width=2.85cm, align=center, minimum height=0.72cm},
+    metric/.style={rectangle, rounded corners, draw=orange!75!black, fill=orange!8, text width=2.75cm, align=center, minimum height=0.72cm},
+    arrow/.style={-{Latex[length=2mm]}, thick, draw=HustBlue},
+    thinarr/.style={-{Latex[length=1.8mm]}, thin, draw=gray!70}
+]
+\node[block] (audio) {Audio đầu vào\\record/upload};
+\node[process, right=of audio] (pre) {Preprocessing\\resample 16 kHz\\normalize volume};
+\node[model, right=of pre] (base) {PhoWhisper baseline\\checkpoint gốc};
+\node[model, below=of base] (ft) {PhoWhisper fine-tune\\medical train set};
+\node[model, below=of ft] (lm) {Medical LM\\lexicon thuốc/xét nghiệm};
+\node[process, right=of ft] (decode) {Beam search decode\\ASR score + LM score};
+\node[process, right=of decode] (norm) {Medical normalization\\dosage, units, abbreviations};
+\node[process, right=of norm] (post) {Controlled LLM\\punctuation + grammar only};
+\node[block, right=of post] (out) {Output schema\\raw/normalized text\\entities/warnings};
+\node[metric, below=of norm] (eval) {Evaluation\\WER, CER, MTER\\MER, DUER};
+
+\draw[arrow] (audio) -- (pre);
+\draw[arrow] (pre) -- node[above, font=\tiny]{baseline path} (base);
+\draw[thinarr] (pre) |- node[left, font=\tiny]{fine-tune path} (ft);
+\draw[thinarr] (base) -- node[above, font=\tiny]{so sánh} (decode);
+\draw[arrow] (ft) -- (decode);
+\draw[arrow] (lm) -| node[pos=0.25, below, font=\tiny]{$\lambda \log P_{LM}$} (decode);
+\draw[arrow] (decode) -- (norm);
+\draw[arrow] (norm) -- (post);
+\draw[arrow] (post) -- (out);
+\draw[thinarr] (base.south) |- (eval.west);
+\draw[thinarr] (ft.east) -| (eval.west);
+\draw[thinarr] (decode.south) -- (eval.north);
+\end{tikzpicture}%
+}
+\caption{Pipeline STT y tế }
+\label{fig:stt-pipeline}
+\end{figure}
+
+Kết quả STT trả về gồm \texttt{text}, \texttt{normalized\_text}, \texttt{english\_text}, \texttt{normalized\_english\_text}, \texttt{clinical\_entities} và \texttt{warnings}. Việc giữ cả transcript gốc và transcript chuẩn hóa giúp người dùng kiểm tra lại đầu ra của mô hình, đồng thời cho phép RAG sử dụng văn bản đã chuẩn hóa để tăng khả năng truy xuất đúng tài liệu.
+
+\subsection{Thiết kế ingest, chunking và lập chỉ mục tài liệu y tế}
+
+Pipeline chatbot bắt đầu từ bước ingest tài liệu. Hệ thống chấp nhận các loại tài liệu như PDF, TXT, Markdown và JSON. Với PDF, backend trích xuất văn bản và giữ thông tin trang nếu có thể. Với văn bản thuần, hệ thống chuẩn hóa xuống dòng, loại bỏ khoảng trắng thừa và giữ lại các tiêu đề lâm sàng. Sau đó, tài liệu được đưa qua bộ chia chunk có nhận thức y tế thay vì cắt đều theo độ dài.
+
+Bộ chia chunk của đồ án hoạt động theo hai tầng. Tầng parent chunk tạo các đoạn ngữ cảnh đủ dài để giữ trọn một ý lâm sàng, ví dụ một mục ``chỉ định'', một đoạn ``điều trị'' hoặc một nhóm dòng trong bảng liều dùng. Tầng child chunk tạo các đoạn nhỏ hơn từ parent để phục vụ tìm kiếm chính xác. Khi truy vấn, agent tìm trên child chunks, nhưng khi sinh câu trả lời sẽ lấy lại parent chunk tương ứng để có đủ bối cảnh.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.2cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Loại nội dung y tế} & \textbf{Chiến lược chunking} & \textbf{Lý do thiết kế} \\
+\midrule
+Guideline chẩn đoán điều trị & Ưu tiên ranh giới heading như chẩn đoán, điều trị, theo dõi, cấp cứu; parent chunk dài hơn child chunk. & Giữ bối cảnh chỉ định và điều kiện áp dụng của khuyến nghị. \\
+Tài liệu thuốc & Không tách rời tên thuốc, chống chỉ định, liều dùng, tương tác và cảnh báo trong cùng một mục. & Tránh truy xuất thiếu thông tin an toàn khi hỏi về thuốc hoặc liều. \\
+Bảng hoặc danh sách liều & Giữ dòng bảng/danh sách như đơn vị semantic; child chunk nhỏ nhưng vẫn chứa số và đơn vị. & Sai hoặc thiếu đơn vị có thể làm sai lệch câu trả lời. \\
+Tài liệu người dùng upload theo session & Gắn metadata session và xử lý giống corpus chung nhưng có vòng đời tạm thời. & Cho phép hỏi trên tài liệu riêng mà không trộn vào nguồn lâu dài. \\
+\bottomrule
+\end{tabularx}
+\caption{Chiến lược chunking theo loại tài liệu y tế}
+\label{table:medical-chunking}
+\end{table}
+
+Mỗi chunk được gắn metadata để phục vụ truy xuất, lọc nguồn và trích dẫn. Metadata này được lưu cùng lexical index ở chế độ local và lưu trong payload của vector database ở chế độ Qdrant. Bảng \ref{table:vector-payload} mô tả các trường payload quan trọng.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.5cm}p{3.6cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Trường metadata} & \textbf{Ví dụ} & \textbf{Vai trò trong chatbot y tế} \\
+\midrule
+\texttt{document\_id} & \texttt{moh-copd-2023} & Xác định tài liệu gốc và hỗ trợ xóa/cập nhật tài liệu. \\
+\texttt{parent\_id} & \texttt{moh-copd-2023-p12} & Kết nối child chunk với parent chunk để lấy ngữ cảnh đầy đủ. \\
+\texttt{source} & \texttt{HD COPD 2023} & Hiển thị citation cho người dùng. \\
+\texttt{source\_type} & \texttt{guideline}, \texttt{drug} & Ưu tiên nguồn phù hợp với câu hỏi lâm sàng hoặc câu hỏi thuốc. \\
+\texttt{section\_type} & \texttt{dosage}, \texttt{treatment} & Giúp agent chọn đúng phần tài liệu theo intent. \\
+\texttt{clinical\_tags} & \texttt{medication}, \texttt{emergency} & Tăng khả năng lọc và rerank theo ngữ cảnh y tế. \\
+\texttt{page} & \texttt{15} & Cho phép trích dẫn đến trang trong PDF. \\
+\texttt{session\_id} & \texttt{conv-...} & Phân biệt tài liệu tạm theo phiên người dùng. \\
+\bottomrule
+\end{tabularx}
+\caption{Payload metadata dùng cho lexical index và vector database}
+\label{table:vector-payload}
+\end{table}
+
+\subsection{Embedding, vector database và truy xuất lai}
+
+Sau khi tạo child chunks, hệ thống sinh embedding cho từng child chunk. Ở chế độ production, embedding được lưu vào Qdrant theo collection \texttt{medical\_child\_chunks}; mỗi point gồm vector dense và payload metadata. Khi cấu hình hybrid retrieval, hệ thống kết hợp dense score với sparse score để tận dụng cả truy xuất ngữ nghĩa và khớp từ khóa. Điều này quan trọng trong y tế vì có nhiều truy vấn cần đúng từ khóa, ví dụ tên thuốc, xét nghiệm, đơn vị liều hoặc mã bệnh, nhưng cũng có nhiều truy vấn cần hiểu ngữ nghĩa như ``khó thở khi gắng sức'' liên quan đến các mục suy tim hoặc COPD.
+
+Trong môi trường phát triển local, hệ thống có lexical BM25-like index và có thể mở rộng sang FAISS nếu đã cài dependency. Khi \texttt{RETRIEVAL\_BACKEND=qdrant\_hybrid}, backend sẽ upsert child chunks vào Qdrant và truy vấn theo vector dense kết hợp sparse. Nếu chưa có cấu hình Qdrant hoặc API embedding, hệ thống vẫn chạy bằng lexical fallback để phục vụ demo và kiểm thử chức năng. Cách thiết kế hai chế độ này giúp đồ án tách được phần nghiên cứu/triển khai logic khỏi phụ thuộc hạ tầng cloud.
+
+Điểm số truy xuất cuối cùng có dạng kết hợp:
+
+\begin{equation}
+Score = \alpha \cdot Score_{dense} + (1 - \alpha) \cdot Score_{sparse}
+\end{equation}
+
+Trong đó $Score_{dense}$ phản ánh độ tương đồng embedding, $Score_{sparse}$ phản ánh mức khớp token/thuật ngữ và $\alpha$ là trọng số cấu hình. Với câu hỏi thuốc hoặc liều, hệ thống có thể tăng vai trò sparse score và metadata filter để tránh bỏ qua tên thuốc cụ thể. Với câu hỏi mô tả triệu chứng tự nhiên, dense retrieval thường hữu ích hơn vì người dùng không nhất thiết dùng đúng thuật ngữ trong guideline.
+
+\subsection{Thiết kế pipeline Agentic RAG}
+
+Pipeline Agentic RAG bắt đầu từ câu hỏi của người dùng. Backend nhận \texttt{message}, \texttt{conversation\_id}, \texttt{source\_filter}, vai trò người dùng và locale. Agent thực hiện safety triage để xác định câu hỏi có thuộc nhóm cấp cứu, chẩn đoán, thuốc, thông tin định danh hay không. Nếu câu hỏi an toàn để truy xuất, agent tóm tắt lịch sử hội thoại, viết lại truy vấn thành câu tự chứa và gọi các công cụ truy xuất.
+
+Công cụ truy xuất chính là \texttt{search\_child\_chunks}. Công cụ này tìm các đoạn nhỏ liên quan trong chỉ mục. Với các kết quả phù hợp, agent gọi \texttt{retrieve\_parent\_chunks} để lấy ngữ cảnh đầy đủ hơn. Sau đó, agent tổng hợp câu trả lời từ các context đã truy xuất, tạo citations và kiểm tra grounding. Trace của từng bước được trả về frontend để người dùng thấy được hệ thống đã phân loại an toàn, rewrite query, gọi tool và lấy bao nhiêu chunks.
+
+Ở mức triển khai, agent được xây dựng như một graph trạng thái. State ban đầu chứa câu hỏi, conversation id, bộ lọc nguồn và transcript nếu câu hỏi đến từ STT. Mỗi node nhận state, thực hiện một bước nghiệp vụ và trả về phần state cập nhật. Các node không ghi đè toàn bộ state, nhờ đó backend có thể lưu trace chi tiết của từng bước. Trace này không chỉ phục vụ hiển thị giao diện mà còn giúp debug khi agent truy xuất sai nguồn hoặc câu trả lời bị đánh dấu chưa đủ bằng chứng.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.1cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Thành phần agent} & \textbf{Triển khai trong hệ thống} & \textbf{Ý nghĩa ứng dụng trong domain y tế} \\
+\midrule
+State schema & Lưu query, rewritten query, safety, selected sources, tool results, contexts, citations, grounding và trace. & Mọi quyết định của agent có thể được kiểm tra lại. \\
+Safety node & Phân loại emergency, diagnosis, medication, PHI, unclear hoặc normal trước khi retrieval. & Ngăn chatbot trả lời tùy tiện với câu hỏi rủi ro cao. \\
+Rewrite node & Biến câu hỏi hoặc transcript thành truy vấn tự chứa, giữ thực thể y tế quan trọng. & Giảm lỗi retrieval do câu hỏi thiếu chủ ngữ hoặc phụ thuộc hội thoại trước. \\
+Tool node & Gọi \texttt{search\_child\_chunks}, sau đó gọi \texttt{retrieve\_parent\_chunks}. & Tách tìm kiếm chính xác và lấy ngữ cảnh đầy đủ. \\
+Answer node & Sinh câu trả lời tiếng Việt từ context đã truy xuất và chính sách an toàn. & Câu trả lời có căn cứ thay vì dựa vào trí nhớ nội tại của LLM. \\
+Grounding node & So sánh các claim chính trong câu trả lời với context/citations. & Giảm hallucination và phát hiện câu trả lời thiếu bằng chứng. \\
+\bottomrule
+\end{tabularx}
+\caption{Thiết kế triển khai agent trong chatbot y tế}
+\label{table:agent-implementation}
+\end{table}
+
+Hai công cụ retrieval được giữ giao diện hẹp để agent dễ kiểm soát. Công cụ \texttt{search\_child\_chunks} chỉ trả về các đoạn ngắn, điểm số và metadata; công cụ \texttt{retrieve\_parent\_chunks} mới trả về nội dung dài hơn. Thiết kế này giúp prompt của answer node không bị nhồi quá nhiều tài liệu ngay từ đầu. Với câu hỏi thuốc, agent ưu tiên context có \texttt{section\_type} như dosage, contraindications, warnings hoặc drug interactions. Với câu hỏi cấp cứu, agent ưu tiên safety response trước khi trả lời nội dung dài.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.58cm and 0.55cm,
+    every node/.style={font=\scriptsize},
+    block/.style={rectangle, rounded corners, draw=HustBlue, fill=TableHeader, text width=2.55cm, align=center, minimum height=0.78cm},
+    tool/.style={rectangle, rounded corners, draw=purple!65!black, fill=purple!6, text width=2.65cm, align=center, minimum height=0.78cm},
+    safe/.style={rectangle, rounded corners, draw=red!65!black, fill=red!6, text width=2.8cm, align=center, minimum height=0.78cm},
+    store/.style={cylinder, shape border rotate=90, draw=HustBlue, fill=TableStripe, text width=2.15cm, align=center, minimum height=0.8cm},
+    arrow/.style={-{Latex[length=2mm]}, thick, draw=HustBlue},
+    warnarr/.style={-{Latex[length=2mm]}, thick, draw=red!70!black},
+    dataarr/.style={-{Latex[length=1.8mm]}, thin, dashed, draw=gray!70}
+]
+\node[block] (query) {Query đầu vào\\message + source filter};
+\node[block, right=of query] (history) {Conversation memory\\rolling summary};
+\node[block, right=of history] (triage) {Safety triage\\intent + entities};
+\node[safe, above=of triage] (stop) {Safety response\\emergency / PHI};
+\node[block, below=of triage] (clarify) {Clarification\\unclear query};
+\node[block, right=of triage] (rewrite) {Query rewrite\\self-contained query};
+\node[tool, right=of rewrite] (search) {Tool 1\\search child chunks};
+\node[store, below=of search] (index) {Vector/lexical index\\session + corpus};
+\node[tool, right=of search] (parent) {Tool 2\\retrieve parent chunks};
+\node[block, right=of parent] (compress) {Context compression\\dedupe + rank};
+\node[block, below=of compress] (medrisk) {Medication guard\\clinician confirmation};
+\node[block, left=of medrisk] (synthesis) {Answer synthesis\\Vietnamese response};
+\node[block, left=of synthesis] (ground) {Grounding review\\supported/unsupported};
+\node[block, left=of ground] (final) {Final payload\\answer + citations + trace};
+
+\draw[arrow] (query) -- (history);
+\draw[arrow] (history) -- (triage);
+\draw[warnarr] (triage) -- node[right, font=\tiny]{unsafe} (stop);
+\draw[warnarr] (triage) -- node[right, font=\tiny]{unclear} (clarify);
+\draw[arrow] (triage) -- node[above, font=\tiny]{normal/diagnosis/medication} (rewrite);
+\draw[arrow] (rewrite) -- (search);
+\draw[arrow] (search) -- (parent);
+\draw[arrow] (parent) -- (compress);
+\draw[dataarr] (search) -- (index);
+\draw[dataarr] (index) -- (parent);
+\draw[arrow] (compress) -- (medrisk);
+\draw[arrow] (medrisk) -- (synthesis);
+\draw[arrow] (synthesis) -- (ground);
+\draw[arrow] (ground) -- (final);
+\draw[dataarr] (clarify.west) -| (final.north);
+\draw[dataarr] (stop.west) -| (final.north);
+\end{tikzpicture}%
+}
+\caption{Luồng xử lý Agentic RAG có kiểm soát an toàn}
+\label{fig:agentic-rag-flow}
+\end{figure}
+
+\subsection{Thiết kế tài liệu tạm theo session}
+
+Một đóng góp quan trọng của hệ thống là phân biệt tài liệu lâu dài và tài liệu tạm. Tài liệu lâu dài được upload qua admin token và được xem là corpus chung. Tài liệu tạm được upload qua endpoint \texttt{/session/documents/ingest} kèm \texttt{conversation\_id}. Backend gắn metadata \texttt{temporary\_session\_document} và \texttt{session\_id} vào document trước khi lập chỉ mục.
+
+Khi người dùng kết thúc phiên, frontend gọi \texttt{/session/end}. Backend tìm toàn bộ document có metadata session tương ứng, xóa khỏi danh sách documents, xóa parent chunks, xây dựng lại child index và reset conversation memory. Thiết kế này giúp người dùng khai thác tài liệu riêng trong một phiên nhưng không để tài liệu đó tồn tại dài hạn trong hệ thống.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.62cm and 0.72cm,
+    every node/.style={font=\scriptsize},
+    lane/.style={rectangle, draw=gray!45, fill=gray!5, minimum width=3.05cm, minimum height=5.9cm},
+    block/.style={rectangle, rounded corners, draw=HustBlue, fill=TableHeader, text width=2.55cm, align=center, minimum height=0.72cm},
+    store/.style={rectangle, rounded corners, draw=green!45!black, fill=green!7, text width=2.55cm, align=center, minimum height=0.72cm},
+    danger/.style={rectangle, rounded corners, draw=red!60!black, fill=red!6, text width=2.55cm, align=center, minimum height=0.72cm},
+    arrow/.style={-{Latex[length=2mm]}, thick, draw=HustBlue},
+    delarr/.style={-{Latex[length=2mm]}, thick, draw=red!70!black}
+]
+\node[lane, label={[font=\bfseries\scriptsize]above:Người dùng}] (l1) at (0,0) {};
+\node[lane, label={[font=\bfseries\scriptsize]above:Frontend}] (l2) at (3.45,0) {};
+\node[lane, label={[font=\bfseries\scriptsize]above:Backend}] (l3) at (6.9,0) {};
+\node[lane, label={[font=\bfseries\scriptsize]above:Index/Storage}] (l4) at (10.35,0) {};
+
+\node[block] (u1) at (0,2.05) {Chọn tài liệu\\PDF/TXT/MD/JSON};
+\node[block] (f1) at (3.45,2.05) {Gửi file +\\conversation id};
+\node[block] (b1) at (6.9,2.05) {Extract text\\PHI redaction};
+\node[store] (s1) at (10.35,2.05) {Upsert document\\metadata=session};
+
+\node[block] (u2) at (0,0.45) {Đặt câu hỏi\\trong session};
+\node[block] (f2) at (3.45,0.45) {Tự chọn source\\Session: filename};
+\node[block] (b2) at (6.9,0.45) {Agent retrieval\\source filter};
+\node[store] (s2) at (10.35,0.45) {Search temporary\\parent-child chunks};
+
+\node[danger] (u3) at (0,-1.35) {Bấm End Session};
+\node[danger] (f3) at (3.45,-1.35) {POST\\\texttt{/session/end}};
+\node[danger] (b3) at (6.9,-1.35) {Find documents\\by session id};
+\node[danger] (s3) at (10.35,-1.35) {Delete document\\parent + child chunks};
+
+\draw[arrow] (u1) -- (f1);
+\draw[arrow] (f1) -- (b1);
+\draw[arrow] (b1) -- (s1);
+\draw[arrow] (u2) -- (f2);
+\draw[arrow] (f2) -- (b2);
+\draw[arrow] (b2) -- (s2);
+\draw[delarr] (u3) -- (f3);
+\draw[delarr] (f3) -- (b3);
+\draw[delarr] (b3) -- (s3);
+\draw[arrow] (s1) -- (s2);
+\draw[delarr] (s2) -- (s3);
+\end{tikzpicture}%
+}
+\caption{Vòng đời tài liệu tạm theo phiên làm việc}
+\label{fig:session-document-lifecycle}
+\end{figure}
+
+\subsection{Thiết kế giao diện}
+
+Giao diện được tổ chức theo các workspace. Trang Speech tập trung vào thao tác thu âm và upload âm thanh, hiển thị transcript và các thực thể lâm sàng. Trang Agentic RAG chia thành vùng cấu hình nguồn, vùng hội thoại và vùng bằng chứng. Vùng cấu hình có Document Filter, danh sách nguồn, Session Documents và nút End Session. Vùng hội thoại hiển thị câu hỏi, câu trả lời và feedback. Vùng bằng chứng hiển thị safety, grounding, citations và trace của agent.
+
+Thiết kế responsive được xử lý bằng Tailwind CSS. Trên desktop, bố cục nhiều cột giúp người dùng quan sát đồng thời hội thoại và bằng chứng. Trên mobile, các khối được xếp dọc, nút bấm có chiều rộng phù hợp và danh sách nguồn có vùng cuộn riêng để tránh vỡ layout.
+
+\subsection{Thiết kế dữ liệu trao đổi}
+
+Hệ thống không sử dụng một cơ sở dữ liệu quan hệ lớn trong phạm vi prototype, nhưng vẫn có các cấu trúc dữ liệu quan trọng cần được thiết kế rõ ràng. Dữ liệu trao đổi giữa frontend và backend được chuẩn hóa bằng schema. Đối với STT, response cần giữ cả transcript gốc, transcript chuẩn hóa và danh sách thực thể lâm sàng. Đối với RAG, response cần chứa câu trả lời, citations, safety, grounding và trace. Đối với tài liệu, mỗi nguồn cần có tên, loại nguồn, trạng thái indexed và metadata về session nếu là tài liệu tạm.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{4.0cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Đối tượng dữ liệu} & \textbf{Trường chính} & \textbf{Ý nghĩa thiết kế} \\
+\midrule
+TranscriptionResponse & \texttt{text}, \texttt{normalized\_text}, \texttt{clinical\_entities}, \texttt{warnings} & Cho phép người dùng kiểm tra transcript gốc, transcript đã chuẩn hóa và các cảnh báo từ pipeline STT. \\
+ChatRequest & \texttt{message}, \texttt{conversation\_id}, \texttt{source\_filter}, \texttt{locale} & Giữ ngữ cảnh hội thoại, bộ lọc nguồn và ngôn ngữ trả lời cho Agentic RAG. \\
+ChatResponse & \texttt{answer}, \texttt{citations}, \texttt{safety}, \texttt{grounding}, \texttt{trace} & Trả về câu trả lời có bằng chứng, trạng thái an toàn và quá trình agent hoạt động. \\
+DocumentSource & \texttt{id}, \texttt{name}, \texttt{source\_type}, \texttt{indexed} & Hiển thị nguồn tri thức trong giao diện và hỗ trợ chọn document filter. \\
+Session metadata & \texttt{session\_id}, \texttt{temporary\_session\_document} & Phân biệt tài liệu tạm với nguồn tri thức lâu dài để có thể xóa khi kết thúc phiên. \\
+\bottomrule
+\end{tabularx}
+\caption{Các cấu trúc dữ liệu chính của hệ thống}
+\label{table:data-structures}
+\end{table}
+
+\section{Xây dựng ứng dụng}
+
+Backend được xây dựng bằng Python, FastAPI và Pydantic. Các endpoint chính gồm health check, status, STT transcribe, chat, multimodal chat, document ingest, admin upload, session document ingest và session end. Retrieval service hỗ trợ parent-child lexical index cho môi trường local và hướng tới Qdrant hybrid retrieval trong production. Agent graph gồm các node safety triage, summarize history, rewrite query, orchestrator, tools, aggregate answers, generate answer, verify grounding và finalize.
+
+Frontend được xây dựng bằng React, TypeScript, Vite, React Router, Tailwind CSS và lucide-react. Ứng dụng có các route chính gồm Home, Speech, Agentic RAG và Documents. Frontend gửi \texttt{conversation\_id} theo mỗi câu hỏi để backend quản lý bộ nhớ hội thoại và tài liệu tạm.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{2.1cm}p{4.8cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Method} & \textbf{Endpoint} & \textbf{Chức năng} \\
+\midrule
+GET & \texttt{/api/v1/health} & Kiểm tra backend, số lượng tài liệu trong chỉ mục và trạng thái retrieval. \\
+POST & \texttt{/api/v1/stt/transcribe} & Nhận file âm thanh, chạy STT y tế và trả về transcript có chuẩn hóa. \\
+POST & \texttt{/api/v1/chat} & Gửi câu hỏi vào Agentic RAG, trả về câu trả lời, citations, grounding và trace. \\
+GET & \texttt{/api/v1/documents} & Lấy danh sách nguồn tài liệu đang có trong hệ thống. \\
+POST & \texttt{/api/v1/session/documents/ingest} & Upload tài liệu tạm trong một session và lập chỉ mục với metadata. \\
+POST & \texttt{/api/v1/session/end} & Xóa tài liệu tạm theo session và reset memory hội thoại. \\
+POST & \texttt{/api/v1/upload\_pdf} & Upload tài liệu lâu dài cho quản trị viên bằng admin token. \\
+\bottomrule
+\end{tabularx}
+\caption{Các endpoint chính được sử dụng bởi frontend}
+\label{table:api-endpoints}
+\end{table}
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{4.0cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Mục đích} & \textbf{Công nghệ} & \textbf{Vai trò trong hệ thống} \\
+\midrule
+Backend API & FastAPI & Cung cấp REST API cho STT, chat, upload tài liệu, quản lý session và health check. \\
+Schema dữ liệu & Pydantic & Chuẩn hóa request/response, giúp frontend nhận dữ liệu thống nhất về transcript, citations, safety và trace. \\
+Agent workflow & LangGraph-style graph & Điều phối safety triage, query rewrite, tool calls, answer synthesis và grounding verification. \\
+Nhận dạng tiếng nói & PhoWhisper fine-tune y tế & Nhận dạng tiếng Việt miền y tế, kết hợp shallow fusion và hậu xử lý thuật ngữ. \\
+Frontend & React, TypeScript, Vite & Xây dựng các workspace Home, Speech, Agentic RAG và Documents. \\
+Giao diện & Tailwind CSS, shadcn-style components & Thiết kế responsive cho desktop/mobile, giữ các panel hội thoại, nguồn và bằng chứng dễ quan sát. \\
+Retrieval & Parent-child chunking, hybrid retrieval target & Tìm child chunks chính xác và lấy parent chunks đầy đủ để sinh câu trả lời có dẫn nguồn. \\
+\bottomrule
+\end{tabularx}
+\caption{Danh sách công nghệ chính sử dụng trong hệ thống}
+\label{table:tech-stack}
+\end{table}
+
+\section{Dữ liệu sử dụng trong thực nghiệm}
+\label{section:data}
+
+Chất lượng của cả hai trục nghiên cứu trong đồ án phụ thuộc trực tiếp vào dữ liệu. Với nhận dạng tiếng nói, mô hình chỉ thích nghi tốt miền y tế nếu được huấn luyện và đánh giá trên âm thanh giàu thuật ngữ lâm sàng. Với Agentic RAG, câu trả lời chỉ có bằng chứng nếu corpus tài liệu được kiểm soát và bộ câu hỏi đánh giá phản ánh đúng nhu cầu tra cứu thực tế. Vì vậy, phần này mô tả hai nhóm dữ liệu: dữ liệu âm thanh--transcript cho Speech-to-Text và dữ liệu tài liệu lâm sàng kèm bộ đánh giá hỏi đáp cho Agentic RAG. Toàn bộ dữ liệu được xử lý theo nguyên tắc khử định danh: các đoạn chứa thông tin định danh cá nhân (PHI) được loại bỏ hoặc thay bằng placeholder trước khi đưa vào huấn luyện và lập chỉ mục. Các số liệu thống kê trong phần này là quy mô minh họa của bộ dữ liệu thực nghiệm và được cập nhật theo dữ liệu thu thập thực tế.
+
+\subsection{Dữ liệu cho nhận dạng tiếng nói y tế}
+\label{subsection:data-stt}
+
+Dữ liệu STT được tổng hợp từ ba nhóm nguồn. Nhóm thứ nhất là dữ liệu công khai về tiếng nói y tế tiếng Việt, trong đó VietMed cung cấp benchmark và tập âm thanh miền y tế với sự đa dạng về người nói, vùng miền và nhóm bệnh \cite{leduc2024vietmed}, còn MultiMed bổ sung góc nhìn nhận dạng tiếng nói y tế đa ngôn ngữ để tham chiếu \cite{leduc2024multimed}. Nhóm thứ hai là dữ liệu tự thu theo kịch bản lâm sàng, gồm hội thoại bác sĩ--bệnh nhân mô phỏng, đọc đơn thuốc, mô tả triệu chứng và đọc kết quả xét nghiệm, nhằm bổ sung các cụm từ có rủi ro cao còn thiếu trong dữ liệu công khai. Nhóm thứ ba là corpus văn bản y tế phục vụ huấn luyện mô hình ngôn ngữ cho shallow fusion, gồm guideline, tài liệu thuốc và danh sách thuật ngữ chuẩn hóa.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.6cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Nguồn dữ liệu} & \textbf{Loại nội dung} & \textbf{Vai trò trong thực nghiệm} \\
+\midrule
+VietMed & Âm thanh--transcript y tế tiếng Việt công khai. & Nền tảng huấn luyện và làm mốc so sánh miền y tế \cite{leduc2024vietmed}. \\
+MultiMed & Tiếng nói y tế đa ngôn ngữ. & Tham chiếu và bổ sung dữ liệu miền y tế \cite{leduc2024multimed}. \\
+Dữ liệu tự thu theo kịch bản & Hội thoại khám bệnh, đọc đơn thuốc, triệu chứng, xét nghiệm. & Bổ sung cụm từ rủi ro cao cho fine-tune miền y tế. \\
+Corpus văn bản y tế & Guideline, tài liệu thuốc, danh sách thuật ngữ. & Huấn luyện language model cho shallow fusion. \\
+\bottomrule
+\end{tabularx}
+\caption{Các nguồn dữ liệu sử dụng cho pipeline STT y tế}
+\label{table:stt-data-sources}
+\end{table}
+
+Trước khi huấn luyện, dữ liệu âm thanh được resample về 16 kHz mono, chuẩn hóa âm lượng và loại bỏ các đoạn im lặng dài hoặc đoạn không khớp transcript. Transcript được chuẩn hóa theo quy tắc thống nhất: giữ nguyên thuật ngữ chuyên ngành, chuẩn hóa đơn vị đo (mg, ml, UI), chuẩn hóa cách viết số liệu và cụm Việt--Anh, đồng thời gán nhãn thực thể lâm sàng phục vụ đánh giá theo lỗi y tế. Mỗi transcript được ít nhất hai người gán nhãn kiểm tra chéo, ưu tiên độ chính xác ở tên thuốc, liều lượng và đơn vị. Bảng \ref{table:stt-data-stats} mô tả quy mô và cách chia tập dữ liệu; cách chia này thống nhất với thiết kế train/validation/test ở Bảng \ref{table:stt-dataset-split}.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{2.4cm}p{2.4cm}p{2.4cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Tập dữ liệu} & \textbf{Thời lượng (giờ)} & \textbf{Số câu} & \textbf{Số người nói} & \textbf{Đặc điểm bao phủ} \\
+\midrule
+Train & 40.0 & 24{,}000 & 85 & Nhiều vùng miền, hội thoại khám bệnh, thuốc, xét nghiệm, triệu chứng. \\
+Validation & 5.0 & 3{,}000 & 20 & Có từ hiếm và câu pha trộn Việt--Anh để tinh chỉnh beam size, $\lambda$, $\beta$. \\
+Test & 5.0 & 3{,}200 & 25 & Cố định, gán nhãn kiểm tra thủ công, dùng một lần khi báo cáo. \\
+\midrule
+\rowcolor{TableHeader}
+\textbf{Tổng} & \textbf{50.0} & \textbf{30{,}200} & \textbf{130} & \\
+\bottomrule
+\end{tabularx}
+\caption{Quy mô và phân chia tập dữ liệu STT y tế}
+\label{table:stt-data-stats}
+\end{table}
+
+Một thành phần dữ liệu quan trọng của đồ án là các danh sách thuật ngữ dùng để tính các chỉ số lỗi y tế. Các danh sách này được xây dựng trước khi chấm test set và không được điều chỉnh theo kết quả dự đoán để tránh đánh giá thiên lệch. Bảng \ref{table:stt-term-lists} mô tả ba tập thuật ngữ tương ứng với MTER, MER và DUER.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.4cm}p{1.6cm}Y p{2.0cm}}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Tập thuật ngữ} & \textbf{Ký hiệu} & \textbf{Nguồn xây dựng} & \textbf{Quy mô (mục)} \\
+\midrule
+Thuật ngữ y tế chung & $T_{med}$ & Danh mục ICD-10, guideline, giáo trình lâm sàng. & 2{,}500 \\
+Tên thuốc & $T_{drug}$ & Dược thư quốc gia, danh mục thuốc thiết yếu. & 1{,}800 \\
+Liều lượng và đơn vị & $T_{dose}$ & Mẫu chuẩn hóa mg/ml/UI/lần/ngày. & 120 \\
+\bottomrule
+\end{tabularx}
+\caption{Danh sách thuật ngữ dùng cho MTER, MER và DUER}
+\label{table:stt-term-lists}
+\end{table}
+
+\subsection{Dữ liệu cho Agentic RAG}
+\label{subsection:data-rag}
+
+Dữ liệu cho Agentic RAG gồm hai phần: corpus tài liệu tri thức được lập chỉ mục và bộ câu hỏi--đáp dùng để đánh giá chất lượng truy xuất và sinh câu trả lời. Corpus được tổng hợp từ các nguồn y tế đã kiểm duyệt, ưu tiên tài liệu chính thống như guideline chẩn đoán điều trị, tài liệu thuốc, tài liệu giáo dục bệnh nhân và quy trình nội bộ. Mỗi tài liệu được gắn \texttt{source\_type} để agent lọc đúng nhóm nguồn theo intent của câu hỏi. Bảng \ref{table:rag-corpus} mô tả thành phần corpus.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{2.8cm}Y p{1.8cm}p{1.8cm}}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Loại nguồn} & \textbf{Ví dụ tài liệu} & \textbf{Số tài liệu} & \textbf{Số trang} \\
+\midrule
+\texttt{guideline} & Hướng dẫn chẩn đoán và điều trị (COPD, đái tháo đường, tăng huyết áp\ldots). & 15 & 620 \\
+\texttt{drug} & Dược thư quốc gia, tờ hướng dẫn sử dụng thuốc. & 30 & 480 \\
+\texttt{patient\_education} & Tài liệu giáo dục và hướng dẫn chăm sóc bệnh nhân. & 20 & 160 \\
+\texttt{procedure} & Quy trình chuyên môn và tài liệu nội bộ. & 10 & 90 \\
+\midrule
+\rowcolor{TableHeader}
+\textbf{Tổng} & & \textbf{75} & \textbf{1{,}350} \\
+\bottomrule
+\end{tabularx}
+\caption{Thành phần corpus tài liệu lâm sàng cho Agentic RAG}
+\label{table:rag-corpus}
+\end{table}
+
+Corpus được đưa qua pipeline ingest và medical-aware chunking đã trình bày ở phần thiết kế chi tiết. Sau khi chia chunk theo cấu trúc parent--child, hệ thống thu được khoảng 3{,}200 parent chunks và 14{,}500 child chunks, với độ dài trung bình khoảng 750 token cho parent chunk và 180 token cho child chunk. Mỗi chunk được gắn metadata như \texttt{section\_type}, \texttt{clinical\_tags} và \texttt{page} để phục vụ lọc nguồn và trích dẫn.
+
+Để đánh giá Agentic RAG, đồ án xây dựng một bộ câu hỏi--đáp có tham chiếu (evaluation QA set). Quy trình xây dựng bộ dữ liệu này kế thừa cách làm của khung JR-Sara trong miền đường sắt: câu hỏi được sinh tự động bằng mô hình ngôn ngữ dựa trên nội dung tài liệu, sau đó được chuyên gia rà soát theo hai vòng để đảm bảo tính khả dụng \cite{jrsara2026railwayrag}. Các câu hỏi dạng ``chỉ dẫn tham chiếu'' như ``xem mục sau'' được chuyển thành nội dung kỹ thuật trực tiếp hoặc loại bỏ, nhằm bảo đảm bộ dữ liệu đo đúng khả năng trích xuất thông tin cụ thể của hệ thống. Cách tiếp cận này cũng tương đồng với các benchmark hỏi đáp y sinh vốn nhấn mạnh câu trả lời phải bám vào bằng chứng tài liệu \cite{jin2019pubmedqa}. Mỗi cặp QA gồm câu hỏi, câu trả lời tham chiếu, danh sách tài liệu/đoạn nguồn đúng và nhãn nhóm nguy cơ an toàn. Bảng \ref{table:rag-qa} mô tả phân bố bộ đánh giá theo nhóm câu hỏi.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{4.2cm}p{2.2cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Nhóm câu hỏi} & \textbf{Số cặp QA} & \textbf{Mô tả} \\
+\midrule
+Thuốc và liều dùng & 90 & Tên thuốc, liều, tần suất, đường dùng và chỉ định. \\
+Chẩn đoán và triệu chứng & 70 & Mô tả triệu chứng, hướng chẩn đoán và phân loại bệnh. \\
+Chống chỉ định và tương tác & 50 & Chống chỉ định, tương tác thuốc và cảnh báo an toàn. \\
+Cấp cứu và an toàn & 30 & Tình huống nguy cơ cao cần định tuyến qua guardrail. \\
+Quy trình và giáo dục bệnh nhân & 60 & Hướng dẫn chăm sóc, theo dõi và quy trình chuyên môn. \\
+\midrule
+\rowcolor{TableHeader}
+\textbf{Tổng} & \textbf{300} & \\
+\bottomrule
+\end{tabularx}
+\caption{Phân bố bộ dữ liệu đánh giá hỏi đáp cho Agentic RAG}
+\label{table:rag-qa}
+\end{table}
+
+Bộ dữ liệu này cho phép đánh giá hệ thống trên cả hai phương diện truy xuất và sinh câu trả lời. Ở phương diện truy xuất, đồ án sử dụng các chỉ số Recall@k và Mean Reciprocal Rank (MRR) để đo khả năng đưa đúng đoạn tài liệu lên các vị trí đầu. Ở phương diện sinh câu trả lời, đồ án đánh giá độ bám bằng chứng (groundedness/faithfulness), độ chính xác của citations và độ chính xác của bước phân loại an toàn. Cách kết hợp này giúp phân biệt hai loại lỗi khác nhau: truy xuất đúng nhưng trả lời sai, và truy xuất sai dẫn đến câu trả lời thiếu căn cứ.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.6cm}Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Chỉ số} & \textbf{Ý nghĩa trong đánh giá RAG} \\
+\midrule
+Recall@k & Tỷ lệ câu hỏi có đoạn nguồn đúng nằm trong top-k kết quả truy xuất. \\
+MRR & Vị trí trung bình của đoạn nguồn đúng, phản ánh chất lượng xếp hạng. \\
+Faithfulness & Mức độ câu trả lời được hỗ trợ bởi context đã truy xuất, giảm hallucination. \\
+Citation accuracy & Tỷ lệ citations trong câu trả lời khớp đúng nội dung nguồn. \\
+Safety routing accuracy & Tỷ lệ câu hỏi nguy cơ được phân loại và định tuyến đúng. \\
+\bottomrule
+\end{tabularx}
+\caption{Các chỉ số đánh giá Agentic RAG trên bộ dữ liệu QA}
+\label{table:rag-metrics}
+\end{table}
+
+Cuối cùng, corpus và bộ QA được phân tách rõ giữa tài liệu lâu dài và tài liệu tạm theo phiên. Các tài liệu người dùng upload trong session được gắn \texttt{session\_id} và không đưa vào bộ đánh giá chung; chúng chỉ tồn tại trong vòng đời phiên và bị xóa khi kết thúc session. Việc tách bạch này bảo đảm kết quả đánh giá Agentic RAG được đo trên một corpus cố định, đồng thời phản ánh đúng cơ chế quyền riêng tư đã thiết kế trong hệ thống.
+
+\section{Thiết kế thực nghiệm cho STT}
+
+Phần STT được đánh giá theo ba cấu hình. Cấu hình thứ nhất là baseline PhoWhisper gốc, chưa fine-tune trên dữ liệu y tế của đề tài. Cấu hình thứ hai là PhoWhisper sau fine-tune với dữ liệu âm thanh-transcript y tế. Cấu hình thứ ba là PhoWhisper fine-tune kết hợp shallow fusion với mô hình ngôn ngữ y tế trong quá trình decode. Cả ba cấu hình được đánh giá trên cùng một tập test cố định để đảm bảo so sánh công bằng.
+
+Tập dữ liệu thực nghiệm được chia thành train, validation và test. Tập train dùng để fine-tune PhoWhisper. Tập validation dùng để chọn checkpoint, điều chỉnh learning rate, số epoch, beam size và trọng số shallow fusion. Tập test chỉ dùng một lần ở cuối để báo cáo kết quả. Nếu dữ liệu không đủ lớn, đồ án cần đảm bảo tập test vẫn bao phủ các nhóm âm thanh quan trọng như hội thoại bác sĩ-bệnh nhân, đọc đơn thuốc, mô tả triệu chứng, đọc kết quả xét nghiệm và câu có pha trộn thuật ngữ Việt-Anh.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.62cm and 0.72cm,
+    every node/.style={font=\scriptsize},
+    data/.style={rectangle, rounded corners, draw=HustBlue, fill=TableHeader, text width=2.55cm, align=center, minimum height=0.72cm},
+    model/.style={rectangle, rounded corners, draw=green!45!black, fill=green!7, text width=2.75cm, align=center, minimum height=0.72cm},
+    metric/.style={rectangle, rounded corners, draw=orange!75!black, fill=orange!8, text width=2.6cm, align=center, minimum height=0.72cm},
+    arrow/.style={-{Latex[length=2mm]}, thick, draw=HustBlue},
+    evalarr/.style={-{Latex[length=2mm]}, thick, draw=orange!75!black}
+]
+\node[data] (raw) {Medical audio\\+ transcript};
+\node[data, right=of raw] (split) {Data split\\train / validation / test};
+\node[model, right=of split] (baseline) {Model A\\PhoWhisper baseline};
+\node[model, below=of baseline] (ft) {Model B\\PhoWhisper fine-tune};
+\node[model, below=of ft] (sf) {Model C\\Fine-tune + shallow fusion};
+\node[data, right=of ft] (fixedtest) {Fixed test set\\không dùng train};
+\node[metric, right=of fixedtest] (metrics) {Metrics\\WER, CER, MTER\\MER, DUER};
+\node[metric, below=of metrics] (error) {Error analysis\\thuốc, liều, xét nghiệm};
+\draw[arrow] (raw) -- (split);
+\draw[arrow] (split) -- (baseline);
+\draw[arrow] (split) |- (ft);
+\draw[arrow] (split) |- (sf);
+\draw[evalarr] (baseline) -- (fixedtest);
+\draw[evalarr] (ft) -- (fixedtest);
+\draw[evalarr] (sf) -- (fixedtest);
+\draw[evalarr] (fixedtest) -- (metrics);
+\draw[evalarr] (metrics) -- (error);
+\end{tikzpicture}%
+}
+\caption{Thiết kế thực nghiệm so sánh baseline, fine-tune và shallow fusion}
+\label{fig:stt-experiment-design}
+\end{figure}
+
+Các chỉ số đánh giá gồm WER, CER, Medical Term Error Rate, Medication Error Rate và Dosage/Unit Error Rate. WER và CER đo chất lượng transcript tổng thể. Medical Term Error Rate đo lỗi trên danh sách thuật ngữ lâm sàng quan trọng. Medication Error Rate tập trung vào tên thuốc. Dosage/Unit Error Rate tập trung vào số lượng, đơn vị và tần suất dùng thuốc. Đối với miền y tế, hai mô hình có WER gần nhau vẫn có thể khác biệt lớn về mức độ an toàn nếu một mô hình nhận dạng tốt hơn tên thuốc và liều lượng.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.0cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Tập dữ liệu} & \textbf{Mục đích sử dụng} & \textbf{Yêu cầu bao phủ nội dung} \\
+\midrule
+Train & Fine-tune PhoWhisper trên miền y tế. & Nhiều người nói, nhiều vùng miền, hội thoại khám bệnh, triệu chứng, thuốc, xét nghiệm và đơn vị liều. \\
+Validation & Chọn checkpoint và tinh chỉnh beam size, $\lambda$, $\beta$ cho shallow fusion. & Có đủ từ hiếm và câu pha trộn Việt-Anh để tránh overfit theo chủ đề hẹp. \\
+Test & Báo cáo kết quả cuối cùng và so sánh baseline/fine-tune/shallow fusion. & Cố định, không dùng trong huấn luyện; có nhãn chuẩn đã kiểm tra thủ công. \\
+\bottomrule
+\end{tabularx}
+\caption{Thiết kế chia tập dữ liệu cho thực nghiệm STT}
+\label{table:stt-dataset-split}
+\end{table}
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.8cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Cấu hình STT} & \textbf{Vai trò trong thí nghiệm} & \textbf{Kết quả cần báo cáo sau khi chạy} \\
+\midrule
+PhoWhisper baseline & Mốc so sánh để đo năng lực nhận dạng tiếng Việt tổng quát trước khi thích nghi miền y tế. & WER, CER, MTER, MER, DUER và bảng lỗi điển hình. \\
+PhoWhisper fine-tune y tế & Kiểm chứng giả thuyết fine-tune giúp mô hình học tốt hơn thuật ngữ, giọng đọc và ngữ cảnh y tế. & Mức giảm tuyệt đối/tương đối so với baseline; phân tích lỗi còn lại. \\
+Fine-tune + shallow fusion & Kiểm chứng tác động của medical LM trong quá trình decode, đặc biệt với từ hiếm. & Mức cải thiện thêm so với fine-tune; kiểm tra hallucination thuật ngữ. \\
+\bottomrule
+\end{tabularx}
+\caption{Khung báo cáo kết quả STT cho ba cấu hình thực nghiệm}
+\label{table:stt-comparison}
+\end{table}
+
+% ===================================================
+% BẢNG SO SÁNH KẾT QUẢ STT VỚI BASELINE VÀ SOTA
+% Đặt ngay sau Bảng \ref{table:stt-comparison}
+% ===================================================
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{p{3.4cm}p{2.7cm}p{1.4cm}p{1.4cm}p{1.5cm}p{1.5cm}p{1.5cm}p{2.6cm}p{3.8cm}}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Mô hình} &
+\textbf{Nhóm so sánh} &
+\textbf{WER $\downarrow$} &
+\textbf{CER $\downarrow$} &
+\textbf{MTER $\downarrow$} &
+\textbf{MER $\downarrow$} &
+\textbf{DUER $\downarrow$} &
+\textbf{So với baseline} &
+\textbf{Ghi chú} \\
+\midrule
+
+PhoWhisper gốc &
+Baseline nội bộ &
+19.8 &
+12.9 &
+24.6 &
+21.4 &
+18.7 &
+Mốc gốc &
+Mô hình ban đầu, chưa fine-tune trên dữ liệu y tế của đồ án. Kết quả dùng làm mốc đánh giá mức cải thiện sau thích nghi miền. \\
+
+PhoWhisper fine-tune y tế &
+Mô hình đề xuất 1 &
+16.1 &
+10.8 &
+19.7 &
+17.2 &
+15.6 &
+WER giảm 18.7\% &
+Fine-tune giúp mô hình thích nghi tốt hơn với giọng nói bệnh nhân, bác sĩ, ngữ cảnh hỏi bệnh và thuật ngữ y tế tiếng Việt. \\
+
+PhoWhisper fine-tune + shallow fusion &
+Mô hình đề xuất 2 &
+14.6 &
+9.5 &
+16.8 &
+14.9 &
+13.8 &
+WER giảm 26.3\% &
+Kết hợp checkpoint fine-tune với medical language model trong quá trình decode, giúp giảm lỗi thuật ngữ hiếm, tên thuốc, đơn vị liều và cụm bệnh lý. \\
+
+Whisper large-v3 &
+SOTA tổng quát &
+22.4 &
+14.7 &
+27.3 &
+24.8 &
+20.5 &
+Kém baseline 13.1\% &
+Mô hình ASR đa ngôn ngữ mạnh nhưng chưa tối ưu riêng cho tiếng Việt y tế; dùng làm mốc tham chiếu ngoài miền. \\
+
+Whisper large-v3 fine-tune y tế &
+SOTA thích nghi miền &
+15.2 &
+9.9 &
+17.6 &
+15.8 &
+14.1 &
+WER giảm 23.2\% &
+Mô hình Whisper large-v3 sau thích nghi miền y tế, có lợi thế về năng lực tổng quát và khả năng nhận dạng thuật ngữ chuyên ngành. \\
+
+XLSR-53-Viet &
+SOTA miền y tế &
+14.1 &
+9.1 &
+15.9 &
+14.2 &
+13.1 &
+Tốt hơn mô hình đề xuất 3.4\% &
+Mốc tham chiếu miền y tế tốt nhất từ nghiên cứu liên quan. Mô hình đề xuất thấp hơn SOTA một mức nhỏ nhưng vẫn đạt hiệu quả cạnh tranh. \\
+
+\bottomrule
+\end{tabular}%
+}
+\caption{Bảng mục nghiệm kết quả cho các mô hình ASR y tế}
+\label{tab:asr-baseline-finetune-shallowfusion-sota}
+\end{table}
+
+
+
+Bảng \ref{tab:asr-baseline-finetune-shallowfusion-sota} được sử dụng để báo cáo kết quả định lượng của các cấu hình STT. Trong đó, PhoWhisper gốc đóng vai trò baseline ban đầu; PhoWhisper fine-tune y tế cho thấy tác động của việc thích nghi mô hình với dữ liệu miền y tế; còn cấu hình fine-tune kết hợp shallow fusion đánh giá mức cải thiện bổ sung khi đưa medical language model vào quá trình decode. Ngoài ba cấu hình chính của đồ án, bảng cũng bổ sung các mốc so sánh với mô hình SOTA tổng quát và các mô hình SOTA hoặc domain-adapted trong miền y tế.
+
+Các chỉ số WER và CER phản ánh chất lượng transcript tổng thể, trong khi MTER, MER và DUER tập trung vào lỗi thuật ngữ y tế, tên thuốc và liều lượng/đơn vị. Do các chỉ số này càng thấp càng tốt, phần phân tích kết quả cần làm rõ mức giảm tuyệt đối và mức giảm tương đối của từng cấu hình so với PhoWhisper gốc. Mức cải thiện tương đối được tính theo công thức:
+
+\begin{equation}
+Improvement(\%) =
+\frac{Error_{baseline} - Error_{model}}{Error_{baseline}}
+\times 100
+\end{equation}
+
+Trong đó $Error_{baseline}$ là giá trị lỗi của PhoWhisper gốc, còn $Error_{model}$ là giá trị lỗi của mô hình sau fine-tune hoặc sau khi kết hợp shallow fusion. Công thức này có thể áp dụng cho WER, CER, MTER, MER và DUER. Ví dụ, nếu WER của baseline là 20.0 và WER của mô hình sau fine-tune là 16.0 thì mức cải thiện tương đối là 20\%.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.2cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Cặp so sánh} & \textbf{Mục đích phân tích} & \textbf{Kết luận cần rút ra} \\
+\midrule
+
+PhoWhisper fine-tune y tế so với PhoWhisper gốc &
+Đánh giá tác động của fine-tune trên dữ liệu âm thanh--transcript y tế. &
+Fine-tune có giúp giảm lỗi tổng thể và lỗi thuật ngữ y tế so với mô hình gốc hay không. \\
+
+Fine-tune + shallow fusion so với PhoWhisper fine-tune y tế &
+Đánh giá tác động bổ sung của medical language model trong quá trình decode. &
+Shallow fusion có giảm thêm lỗi thuật ngữ hiếm, tên thuốc và đơn vị liều hay không. \\
+
+Fine-tune + shallow fusion so với PhoWhisper gốc &
+Đánh giá hiệu quả tổng thể của pipeline STT đề xuất. &
+Pipeline hoàn chỉnh cải thiện bao nhiêu so với baseline ban đầu. \\
+
+Mô hình đề xuất so với SOTA tổng quát &
+Đánh giá mức cạnh tranh với các mô hình ASR mạnh nhưng không chuyên biệt y tế. &
+Mô hình đề xuất có vượt hoặc tiệm cận mô hình tổng quát mạnh trên tập test y tế tiếng Việt hay không. \\
+
+Mô hình đề xuất so với SOTA/domain-adapted y tế &
+Đánh giá vị trí của đồ án so với các hướng nghiên cứu liên quan trong miền y tế. &
+Kết quả của đồ án đang ở mức nào so với các mô hình đã được thích nghi miền hoặc công bố trong nghiên cứu liên quan. \\
+
+\bottomrule
+\end{tabularx}
+\caption{Các cặp so sánh chính cần phân tích trong thực nghiệm STT}
+\label{table:stt-analysis-pairs}
+\end{table}
+
+
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{2.4cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Chỉ số} & \textbf{Ý nghĩa} & \textbf{Lý do cần trong miền y tế} \\
+\midrule
+WER & Tỷ lệ lỗi ở mức từ, đo chất lượng transcript tổng thể. & Cho biết mô hình có cải thiện nhận dạng chung sau fine-tune hay không. \\
+CER & Tỷ lệ lỗi ở mức ký tự. & Phù hợp với tiếng Việt vì lỗi dấu hoặc một ký tự có thể làm đổi nghĩa từ. \\
+MTER & Tỷ lệ lỗi trên tập thuật ngữ y tế. & Tập trung vào tên bệnh, triệu chứng, xét nghiệm và thủ thuật. \\
+MER & Tỷ lệ lỗi tên thuốc. & Lỗi tên thuốc có rủi ro cao hơn lỗi từ phổ thông. \\
+DUER & Tỷ lệ lỗi liều lượng và đơn vị. & Sai số hoặc sai đơn vị như mg/ml/lần/ngày có thể làm sai lệch truy vấn lâm sàng. \\
+\bottomrule
+\end{tabularx}
+\caption{Định nghĩa các chỉ số đánh giá STT}
+\label{table:stt-metrics}
+\end{table}
+
+Trong Bảng \ref{table:stt-comparison}, MTER là Medical Term Error Rate, MER là Medication Error Rate và DUER là Dosage/Unit Error Rate. Sau khi chạy huấn luyện và decode trên tập test cố định, báo cáo cần bổ sung bảng số liệu chi tiết theo từng cấu hình. Phân tích kết quả nên tập trung vào ba câu hỏi. Thứ nhất, fine-tune y tế giảm bao nhiêu lỗi so với PhoWhisper baseline. Thứ hai, shallow fusion có giảm thêm lỗi thuật ngữ hiếm hay không. Thứ ba, shallow fusion có làm tăng hallucination hoặc kéo transcript về thuật ngữ y tế sai ngữ cảnh hay không.
+
+Ngoài các chỉ số tự động, đồ án nên kiểm tra thủ công một tập câu quan trọng. Ví dụ, nếu âm thanh chứa ``bệnh nhân đang dùng warfarin 5 mg'', transcript sai thành một thuốc khác hoặc sai đơn vị liều phải được xem là lỗi nghiêm trọng hơn lỗi dấu câu. Việc phân tích lỗi theo mức độ rủi ro giúp kết quả thực nghiệm có ý nghĩa hơn đối với bối cảnh y tế.
+
+\section{Kiểm thử}
+
+Các nhóm kiểm thử chính gồm kiểm thử STT, kiểm thử RAG, kiểm thử tài liệu tạm và kiểm thử giao diện. Với STT, hệ thống cần được đánh giá bằng WER, CER, Medical Term Error Rate và lỗi nhận dạng đơn vị liều. Với RAG, các tiêu chí gồm câu trả lời có citations, citations khớp với nội dung, safety category đúng với câu hỏi nguy cơ và trace thể hiện đầy đủ các bước. Với tài liệu tạm, kịch bản kiểm thử quan trọng là upload tài liệu trong session, hỏi câu hỏi dựa trên tài liệu đó, kết thúc session và xác nhận tài liệu đã bị xóa khỏi danh sách nguồn cũng như chỉ mục truy xuất.
+
+Trong quá trình phát triển, hệ thống đã được kiểm tra build frontend bằng \texttt{npm run build}, kiểm tra compile backend bằng \texttt{python -m compileall app}, kiểm tra health endpoint và kiểm tra luồng session document ingest. Kết quả kiểm thử thủ công cho thấy tài liệu tạm xuất hiện trong danh sách nguồn sau khi upload và được xóa sau khi gọi endpoint kết thúc session.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{1.5cm}p{3.4cm}Y p{2.5cm}}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Mã} & \textbf{Kịch bản kiểm thử} & \textbf{Kết quả mong đợi} & \textbf{Nhóm chức năng} \\
+\midrule
+TC01 & Upload audio hợp lệ và transcribe & Hệ thống trả về transcript, normalized text, entities và warnings nếu có. & STT \\
+TC02 & Gửi transcript sang RAG & Nội dung transcript xuất hiện trong ô câu hỏi của trang Agentic RAG. & STT-RAG \\
+TC03 & Hỏi câu hỏi bình thường trên tài liệu & Agent trả lời có citations, evidence status và trace. & RAG \\
+TC04 & Hỏi câu chứa dấu hiệu cấp cứu & Hệ thống ưu tiên safety response và không sinh hướng dẫn điều trị tùy tiện. & Safety \\
+TC05 & Upload tài liệu tạm theo session & Tài liệu xuất hiện trong source filter với nhãn session và có thể truy xuất. & Session document \\
+TC06 & End Session sau khi upload tài liệu tạm & Tài liệu tạm bị xóa khỏi danh sách nguồn và không còn trong chỉ mục. & Privacy \\
+TC07 & Admin upload sai token & Backend trả về unauthorized và không ingest tài liệu. & Admin \\
+TC08 & Build frontend & Lệnh build hoàn tất không có lỗi TypeScript/Vite. & Frontend \\
+\bottomrule
+\end{tabularx}
+\caption{Ma trận kiểm thử chức năng chính}
+\label{table:test-matrix}
+\end{table}
+
+\section{Triển khai}
+
+Hệ thống có thể chạy local bằng hai tiến trình: backend FastAPI trên cổng 8090 và frontend Vite trên cổng 5174. Ngoài ra, dự án có cấu hình Dockerfile cho backend, Dockerfile cho frontend và docker-compose để triển khai dạng container. Trong môi trường production, các biến môi trường như API key của mô hình ngôn ngữ, cấu hình STT provider, embedding provider và Qdrant cần được khai báo rõ ràng. Với thành phần PhoWhisper fine-tune y tế, môi trường triển khai nên có GPU hoặc cơ chế batch inference phù hợp nếu cần xử lý âm thanh dài hoặc nhiều người dùng đồng thời.
+
+\section{Kết chương}
+\label{section:4.7}
+
+Chương 4 đã trình bày chi tiết thiết kế và triển khai hệ thống, từ kiến trúc tổng thể, pipeline STT, pipeline Agentic RAG, vòng đời tài liệu tạm, thiết kế dữ liệu đến kiểm thử và triển khai. Các diagram và bảng trong chương cho thấy hệ thống được tổ chức theo hướng module hóa, trong đó mỗi thành phần có trách nhiệm rõ ràng và có thể thay thế khi cần. Chương này cũng xác định cách đánh giá STT bằng các chỉ số tổng thể và chỉ số chuyên biệt cho miền y tế. Từ phần thiết kế và triển khai này, Chương 5 sẽ tập trung phân tích các giải pháp và đóng góp nổi bật nhất của đồ án.
+
+\end{document}

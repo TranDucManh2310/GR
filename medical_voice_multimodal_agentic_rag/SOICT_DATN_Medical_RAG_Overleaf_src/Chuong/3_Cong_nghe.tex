@@ -1,0 +1,130 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày các nền tảng lý thuyết và công nghệ được sử dụng trong đồ án. Các nội dung được lựa chọn trực tiếp phục vụ cho yêu cầu đã phân tích ở Chương 2, bao gồm nhận dạng tiếng nói y tế bằng PhoWhisper, Retrieval-Augmented Generation, agent workflow, vector retrieval và các công nghệ phát triển ứng dụng web.
+
+\section{Nhận dạng tiếng nói y tế với ASR}
+
+Automatic Speech Recognition là bài toán chuyển đổi tín hiệu âm thanh thành chuỗi văn bản. Trong miền y tế, bài toán này khó hơn nhận dạng hội thoại phổ thông vì transcript cần giữ đúng thuật ngữ chuyên ngành, tên bệnh, tên thuốc, xét nghiệm, đơn vị đo và số liệu. Một lỗi nhỏ như nhận sai tên thuốc hoặc liều lượng có thể làm sai lệch truy vấn đưa vào hệ thống RAG. Vì vậy, đồ án lựa chọn cách tiếp cận fine-tune mô hình nền tảng thay vì sử dụng trực tiếp mô hình tổng quát.
+
+Whisper là mô hình nhận dạng tiếng nói đa ngôn ngữ được huấn luyện trên quy mô dữ liệu lớn và có khả năng tổng quát tốt trong nhiều điều kiện âm thanh \cite{radford2022whisper}. PhoWhisper kế thừa hướng tiếp cận của Whisper nhưng được fine-tune cho tiếng Việt, nhờ đó phù hợp hơn với đặc điểm âm vị, dấu thanh và phương ngữ tiếng Việt \cite{le2024phowhisper}. Trong đồ án này, PhoWhisper tiếp tục được fine-tune theo miền y tế bằng dữ liệu âm thanh và transcript chứa thuật ngữ lâm sàng. Mục tiêu của bước fine-tune là giảm Word Error Rate tổng thể và giảm lỗi ở các thực thể quan trọng như thuốc, triệu chứng, bệnh, xét nghiệm và đơn vị liều.
+
+Pipeline STT gồm năm bước. Bước thứ nhất là tiếp nhận âm thanh từ trình duyệt hoặc file upload. Bước thứ hai là chuẩn hóa âm thanh về định dạng phù hợp cho mô hình, ví dụ mono channel, tần số lấy mẫu thống nhất và loại bỏ đoạn im lặng quá dài nếu cần. Bước thứ ba là suy luận bằng PhoWhisper fine-tune miền y tế. Bước thứ tư là hậu xử lý transcript, bao gồm chuẩn hóa viết hoa, đơn vị, thuật ngữ Việt-Anh và ký hiệu thường gặp trong lâm sàng. Bước cuối cùng là trích xuất thực thể y tế để phục vụ hiển thị, kiểm tra an toàn và tạo truy vấn cho RAG.
+
+Thiết kế pipeline này kế thừa tư tưởng hybrid ASR-NLP trong tài liệu transcription và translation cho thông báo tàu, nơi hệ thống kết hợp ASR, shallow fusion, normalization, domain dictionary correction và LLM post-processing để xử lý thuật ngữ đặc thù \cite{tran2026conductorstt}. Khi chuyển sang miền y tế, các thành phần tương ứng được điều chỉnh như sau: language model được huấn luyện hoặc hiệu chỉnh trên corpus y tế; dictionary correction ưu tiên tên thuốc, xét nghiệm, bệnh và đơn vị liều; normalization tập trung vào số liệu lâm sàng, viết tắt và cụm Việt-Anh; LLM post-processing chỉ được dùng để sửa hình thức transcript, không được tự thêm thông tin không có trong âm thanh.
+
+\subsection{Baseline và fine-tune miền y tế}
+
+Trong đồ án, baseline STT được định nghĩa là mô hình PhoWhisper gốc chưa fine-tune thêm trên dữ liệu y tế của đề tài. Baseline này dùng để đo năng lực nhận dạng tiếng Việt tổng quát và làm mốc so sánh. Các lỗi của baseline được phân tích theo nhóm: lỗi từ phổ thông, lỗi thuật ngữ y tế, lỗi tên thuốc, lỗi số liệu-liều lượng và lỗi do nhiễu âm thanh. Cách phân nhóm này quan trọng vì chỉ số WER tổng thể không phản ánh đầy đủ rủi ro lâm sàng. Một hệ thống có thể giảm ít WER nhưng giảm mạnh lỗi tên thuốc hoặc đơn vị liều, khi đó cải thiện vẫn có ý nghĩa thực tiễn.
+
+Mô hình fine-tune y tế được huấn luyện tiếp từ PhoWhisper bằng dữ liệu âm thanh-transcript miền y tế. Dữ liệu huấn luyện cần giữ nguyên các từ chuyên ngành, viết thống nhất đơn vị đo, chuẩn hóa số và loại bỏ các đoạn transcript không khớp âm thanh. Trong quá trình fine-tune, tập validation được tách riêng theo chủ đề để đánh giá khả năng tổng quát, ví dụ nhóm hội thoại khám bệnh, nhóm đọc kết quả xét nghiệm, nhóm hướng dẫn dùng thuốc và nhóm triệu chứng cấp cứu. Sau fine-tune, mô hình được so sánh với baseline trên cùng tập test cố định để tránh sai lệch do khác phân phối dữ liệu.
+
+\subsection{Shallow fusion với mô hình ngôn ngữ y tế}
+
+Fine-tune mô hình âm học giúp mô hình nghe tốt hơn trong miền y tế, nhưng vẫn chưa giải quyết hoàn toàn các từ hiếm như tên thuốc, tên xét nghiệm hoặc thuật ngữ viết tắt. Vì vậy, đồ án bổ sung kỹ thuật shallow fusion trong giai đoạn giải mã. Shallow fusion là cách kết hợp điểm xác suất của mô hình ASR với điểm của một mô hình ngôn ngữ ngoài trong quá trình beam search. Về mặt khái quát, với một giả thuyết transcript $y$ và âm thanh đầu vào $x$, điểm giải mã có thể được viết như sau:
+
+\begin{equation}
+Score(y|x) = \log P_{ASR}(y|x) + \lambda \log P_{LM}(y) + \beta |y|
+\end{equation}
+
+Trong đó $P_{ASR}(y|x)$ là xác suất từ PhoWhisper, $P_{LM}(y)$ là xác suất từ mô hình ngôn ngữ y tế, $\lambda$ là trọng số shallow fusion và $\beta$ là hệ số hiệu chỉnh độ dài. Cách kết hợp log-linear này là một kỹ thuật phổ biến để đưa mô hình ngôn ngữ ngoài vào giải mã sequence-to-sequence ASR \cite{kannan2017shallowfusion}. Trong phạm vi đồ án, mô hình ngôn ngữ y tế có thể được huấn luyện hoặc hiệu chỉnh từ corpus gồm guideline, tài liệu thuốc, transcript y tế và danh sách thuật ngữ. Ngoài mô hình ngôn ngữ, hệ thống có thể sử dụng lexicon biasing để ưu tiên các cụm từ y tế có rủi ro cao như tên thuốc, xét nghiệm và đơn vị liều.
+
+Quy trình sử dụng shallow fusion gồm ba bước. Trước hết, hệ thống xây dựng corpus văn bản y tế đã chuẩn hóa và huấn luyện một language model ở mức subword hoặc wordpiece tương thích với tokenizer của PhoWhisper. Tiếp theo, khi decode, mỗi candidate trong beam được chấm điểm bởi cả PhoWhisper và language model. Cuối cùng, hệ thống tìm bộ tham số $\lambda$ và $\beta$ tốt nhất trên tập validation. Nếu $\lambda$ quá nhỏ, mô hình ngôn ngữ y tế không đủ ảnh hưởng; nếu $\lambda$ quá lớn, transcript có thể bị kéo về các cụm từ y tế phổ biến nhưng không thật sự xuất hiện trong âm thanh. Vì vậy, shallow fusion cần được đánh giá không chỉ bằng WER mà còn bằng tỷ lệ hallucination thuật ngữ.
+
+Để đánh giá STT, đồ án sử dụng các chỉ số Word Error Rate, Character Error Rate và Medical Term Error Rate. Trong đó, Medical Term Error Rate tập trung vào tập từ vựng y tế quan trọng, vì một mô hình có WER chấp nhận được vẫn có thể gây rủi ro nếu thường xuyên nhận sai tên thuốc hoặc đơn vị liều. Với dữ liệu tiếng Việt y tế, VietMed là một benchmark phù hợp vì được thiết kế cho nhận dạng tiếng nói trong miền y tế và phản ánh sự đa dạng về người nói, giọng vùng miền và nhóm bệnh \cite{leduc2024vietmed}.
+
+\subsection{Các chỉ số đánh giá lỗi y tế}
+
+WER được tính trên khoảng cách chỉnh sửa giữa chuỗi từ dự đoán và chuỗi từ tham chiếu:
+
+\begin{equation}
+WER = \frac{S + D + I}{N}
+\end{equation}
+
+Trong đó $S$ là số lỗi thay thế, $D$ là số lỗi xóa, $I$ là số lỗi chèn và $N$ là số từ trong transcript tham chiếu. CER được tính tương tự ở mức ký tự. Hai chỉ số này cần thiết để đo chất lượng tổng thể, nhưng chưa đủ để phản ánh rủi ro y tế.
+
+Đồ án định nghĩa Medical Term Error Rate (MTER) trên tập thuật ngữ y tế $T_{med}$ được trích từ danh sách bệnh, triệu chứng, xét nghiệm, thủ thuật và thuật ngữ guideline. Với mỗi thuật ngữ xuất hiện trong transcript tham chiếu, hệ thống kiểm tra thuật ngữ đó có được nhận dạng đúng trong transcript dự đoán hay không:
+
+\begin{equation}
+MTER = \frac{E_{med}}{N_{med}}
+\end{equation}
+
+Trong đó $E_{med}$ là số thuật ngữ y tế bị bỏ sót hoặc nhận sai, $N_{med}$ là tổng số thuật ngữ y tế trong transcript tham chiếu. Tương tự, Medication Error Rate (MER) được tính trên tập tên thuốc $T_{drug}$ và Dosage/Unit Error Rate (DUER) được tính trên các thực thể liều lượng, đơn vị, tần suất dùng thuốc. Cách đánh giá này giúp đồ án trả lời trực tiếp câu hỏi nghiên cứu: fine-tune và shallow fusion có cải thiện các lỗi có ý nghĩa lâm sàng hay không.
+
+Để tránh đánh giá thiên lệch, danh sách thuật ngữ dùng cho MTER/MER/DUER phải được xây dựng trước khi chấm test set và không được điều chỉnh theo kết quả dự đoán. Ngoài ra, cần báo cáo song song WER/CER với các chỉ số y tế để phát hiện trường hợp mô hình giảm lỗi thuật ngữ nhưng làm xấu transcript tổng thể, hoặc ngược lại.
+
+\section{Retrieval-Augmented Generation}
+
+Retrieval-Augmented Generation là phương pháp kết hợp mô hình sinh ngôn ngữ với một bộ nhớ ngoài có thể truy xuất tại thời điểm trả lời \cite{lewis2020rag}. Thay vì yêu cầu mô hình ngôn ngữ ghi nhớ toàn bộ tri thức trong tham số, hệ thống tìm kiếm các đoạn tài liệu liên quan, đưa chúng vào ngữ cảnh và sinh câu trả lời dựa trên các đoạn này. Cách tiếp cận này đặc biệt phù hợp với y tế vì tri thức lâm sàng thường cần cập nhật, cần nguồn rõ ràng và cần phân biệt giữa thông tin có bằng chứng với thông tin chưa đủ cơ sở.
+
+Trong đồ án, tài liệu được chia theo cấu trúc parent-child chunk. Child chunk có kích thước nhỏ hơn, dùng cho bước tìm kiếm chính xác. Parent chunk chứa ngữ cảnh rộng hơn, dùng cho bước tổng hợp câu trả lời để tránh mất mạch nội dung. Cách chia này giúp cân bằng giữa độ chính xác của truy xuất và độ đầy đủ của bằng chứng.
+
+Tài liệu JR-Sara cho thấy trong các miền an toàn cao, truy xuất chỉ dựa trên dense embedding có thể gặp lỗi ở các tài liệu giống nhau về mặt hình thức nhưng khác chi tiết vận hành \cite{jrsara2026railwayrag}. Bài học chuyển sang miền y tế là các guideline, tài liệu thuốc hoặc phác đồ có thể rất giống nhau nhưng khác đối tượng, liều, chống chỉ định hoặc năm ban hành. Vì vậy, hệ thống cần hướng tới hybrid retrieval, metadata filtering và reranking để giảm nguy cơ lấy nhầm nguồn. Trong bản hiện tại, đồ án đã tổ chức parent-child chunking và source filter; các bước reranking chuyên biệt và visual grounding được đưa vào hướng phát triển.
+
+\section{Chunking, embedding và vector database cho chatbot y tế}
+
+Đối với chatbot y tế, chất lượng câu trả lời phụ thuộc mạnh vào cách tài liệu được biến đổi thành chỉ mục truy xuất. Nếu chia chunk quá nhỏ, đoạn truy xuất có thể mất bối cảnh như đối tượng áp dụng, chống chỉ định hoặc điều kiện dùng thuốc. Nếu chia chunk quá lớn, embedding của đoạn trở nên nhiễu và retrieval khó phân biệt giữa các nội dung gần giống nhau. Vì vậy, đồ án sử dụng hướng chia parent-child chunks: child chunk dùng cho tìm kiếm chính xác, còn parent chunk dùng để cung cấp ngữ cảnh đầy đủ khi sinh câu trả lời.
+
+Chunking trong miền y tế không nên chỉ dựa trên số lượng token cố định. Tài liệu guideline, tài liệu thuốc và tài liệu giáo dục bệnh nhân thường có cấu trúc rõ như ``chẩn đoán'', ``điều trị'', ``chống chỉ định'', ``liều dùng'', ``tác dụng không mong muốn'', ``theo dõi'' và ``cảnh báo''. Hệ thống cần ưu tiên giữ nguyên ranh giới các mục này khi tạo chunk. Với các dòng dạng bảng, danh sách liều hoặc phác đồ, chunker cần tránh tách rời tên thuốc khỏi liều lượng và đối tượng sử dụng. Do đó, mỗi chunk được gắn thêm metadata như \texttt{section\_type}, \texttt{clinical\_tags}, \texttt{has\_dosage}, \texttt{has\_table}, \texttt{source\_type}, \texttt{page} và \texttt{chunk\_role}.
+
+Embedding được dùng để ánh xạ câu hỏi và đoạn tài liệu vào cùng một không gian vector. Trong môi trường production, hệ thống hướng tới embedding model có chất lượng cao cho truy xuất ngữ nghĩa và lưu vector trong Qdrant. Trong môi trường local, hệ thống vẫn có lexical index để chạy được khi chưa cấu hình đầy đủ dịch vụ ngoài. Cách thiết kế này giúp đồ án vừa có thể trình diễn offline, vừa có đường mở rộng sang vector database thật khi triển khai.
+
+Vector database trong đồ án không chỉ lưu vector. Mỗi điểm dữ liệu cần kèm payload gồm document id, parent id, source, source type, section, page, clinical tags và trạng thái tài liệu tạm hay lâu dài. Payload này cho phép agent lọc theo nguồn, lọc theo session, ưu tiên tài liệu thuốc khi câu hỏi thuộc nhóm medication và truy vết citation sau khi trả lời. Trong miền y tế, metadata quan trọng không kém embedding vì nhiều tài liệu có nội dung tương tự nhưng khác năm ban hành, chuyên khoa, đối tượng bệnh nhân hoặc mức độ chính thống.
+
+Quy trình truy xuất của chatbot gồm bốn bước. Bước thứ nhất là query rewriting để biến câu hỏi hoặc transcript thành truy vấn tự chứa. Bước thứ hai là search trên child chunks bằng dense retrieval, sparse retrieval hoặc hybrid retrieval. Bước thứ ba là retrieve parent chunks để lấy ngữ cảnh rộng hơn. Bước thứ tư là context compression và deduplication trước khi đưa vào LLM. Thiết kế này giúp chatbot y tế tránh hai lỗi phổ biến: trả lời từ đoạn quá ngắn thiếu bối cảnh và đưa quá nhiều tài liệu nhiễu vào prompt.
+
+\section{Agentic RAG và kiểm soát an toàn y tế}
+
+Agentic RAG mở rộng RAG truyền thống bằng cách cho phép agent thực hiện nhiều bước có điều kiện. Thay vì chỉ nhận câu hỏi, tìm kiếm một lần và trả lời, agent trong đồ án đi qua các nút xử lý gồm safety triage, summarize history, rewrite query, tool orchestration, retrieve context, answer synthesis, grounding verification và finalize. Các bước này giúp hệ thống xử lý câu hỏi mơ hồ, câu hỏi có nguy cơ y tế, truy vấn cần bối cảnh hội thoại hoặc truy vấn cần nhiều lần lấy ngữ cảnh.
+
+Safety triage phân loại đầu vào thành các nhóm như emergency, diagnosis, medication, PHI, unclear và normal. Với tình huống cấp cứu hoặc chứa thông tin định danh cá nhân, hệ thống không ưu tiên trả lời RAG thông thường mà đưa ra phản hồi an toàn hoặc yêu cầu làm rõ. Với câu hỏi thuốc, hệ thống vẫn truy xuất bằng chứng nhưng nhắc người dùng cần xác nhận với bác sĩ hoặc dược sĩ. Cơ chế này làm giảm nguy cơ hệ thống sinh ra khuyến nghị y tế vượt thẩm quyền.
+
+\section{Thiết kế agent cho đồ án}
+
+Trong đồ án, agent không được hiểu là một lời gọi LLM đơn lẻ, mà là một graph có state, node xử lý, công cụ và điều kiện rẽ nhánh rõ ràng. Cách thiết kế này kế thừa tinh thần của các hệ thống reasoning-and-acting, trong đó mô hình vừa lập luận vừa gọi công cụ để thu thập thông tin trước khi trả lời \cite{yao2022react}. Đối với miền y tế, việc tách agent thành các node nhỏ giúp kiểm soát tốt hơn các bước có rủi ro như phân loại an toàn, truy xuất nguồn và kiểm tra grounding.
+
+State của agent bao gồm các trường chính: câu hỏi gốc, câu hỏi đã viết lại, conversation id, bộ lọc nguồn, kết quả safety triage, danh sách tool calls, danh sách context truy xuất, citations, câu trả lời nháp, kết quả kiểm tra grounding và trace. Mỗi node chỉ cập nhật một phần state, nhờ đó quá trình xử lý có thể được ghi lại và hiển thị trên giao diện. Đây là điểm khác biệt quan trọng so với chatbot thông thường: người dùng không chỉ nhận câu trả lời cuối cùng mà còn thấy hệ thống đã đi qua các bước nào.
+
+\begin{table}[H]
+\centering
+\rowcolors{2}{TableStripe}{white}
+\begin{tabularx}{\textwidth}{p{3.2cm}Y Y}
+\toprule
+\rowcolor{TableHeader}
+\textbf{Node} & \textbf{Đầu vào chính} & \textbf{Kết quả cập nhật vào state} \\
+\midrule
+Safety triage & Câu hỏi gốc, transcript, lịch sử hội thoại & Nhãn nguy cơ: emergency, diagnosis, medication, PHI, unclear hoặc normal. \\
+Summarize history & Conversation id, các lượt hội thoại trước & Tóm tắt ngữ cảnh hội thoại để agent không phải dùng toàn bộ lịch sử thô. \\
+Rewrite query & Câu hỏi gốc, summary, entities từ STT & Truy vấn tự chứa, rõ nghĩa hơn cho retrieval. \\
+Tool orchestrator & Truy vấn đã viết lại, source filter & Quyết định gọi \texttt{search\_child\_chunks} và \texttt{retrieve\_parent\_chunks}. \\
+Answer synthesis & Context, citations, safety label & Câu trả lời tiếng Việt có giới hạn an toàn và có nguồn. \\
+Grounding verifier & Câu trả lời nháp và context & Trạng thái supported/partially supported/unsupported và cảnh báo nếu thiếu bằng chứng. \\
+Finalize & Toàn bộ state & Payload cuối cùng gồm answer, citations, safety, grounding và trace. \\
+\bottomrule
+\end{tabularx}
+\caption{Các node chính của agent y tế trong đồ án}
+\label{table:agent-nodes}
+\end{table}
+
+Hai công cụ retrieval của agent được thiết kế theo hợp đồng hẹp. Công cụ \texttt{search\_child\_chunks} nhận truy vấn, bộ lọc nguồn và số lượng kết quả; đầu ra là danh sách child chunks có điểm liên quan, metadata và snippet ngắn. Công cụ \texttt{retrieve\_parent\_chunks} nhận danh sách parent id hoặc child id; đầu ra là ngữ cảnh đầy đủ hơn để sinh câu trả lời. Việc tách child search và parent retrieval giúp hệ thống vừa tìm kiếm chính xác ở mức đoạn nhỏ, vừa tránh mất ngữ cảnh khi trả lời.
+
+Agent có các điều kiện rẽ nhánh bắt buộc. Nếu safety triage phát hiện cấp cứu, agent không tiếp tục truy xuất thông thường mà trả lời theo chính sách an toàn. Nếu câu hỏi mơ hồ, agent yêu cầu làm rõ. Nếu retrieval không tìm được bằng chứng đủ mạnh, agent phải nói rõ chưa đủ căn cứ thay vì suy diễn. Nếu câu hỏi liên quan thuốc hoặc liều dùng, agent phải ưu tiên nguồn thuốc/guideline và thêm khuyến nghị xác nhận với nhân viên y tế. Các điều kiện này giúp agent phù hợp với bài toán y tế hơn một pipeline RAG tuyến tính.
+
+\section{Công nghệ backend}
+
+Backend của hệ thống được xây dựng bằng FastAPI. FastAPI phù hợp với đồ án vì hỗ trợ xây dựng REST API nhanh, khai báo schema rõ ràng bằng Pydantic và xử lý file upload thuận tiện. Các service backend được tách theo trách nhiệm gồm SpeechToTextService, MedicalTranslationService, IngestService, RetrievalService, DocumentService, ConversationStore, AuditLogService và các node agent. Cách tổ chức này giúp từng thành phần có thể được thay thế độc lập, ví dụ thay đổi provider STT hoặc thay đổi vector database mà không làm vỡ giao diện API.
+
+Agent workflow được triển khai theo dạng graph. Mỗi node nhận state hiện tại và trả về phần state cập nhật. Cách biểu diễn này phù hợp với agentic workflow vì quá trình trả lời không tuyến tính tuyệt đối mà phụ thuộc vào kết quả safety triage, rewrite query và tool call.
+
+\section{Công nghệ frontend}
+
+Frontend được xây dựng bằng React, TypeScript, React Router, Tailwind CSS và các component theo phong cách shadcn/ui. React Router cho phép tách các workspace theo chức năng gồm Home, Speech, Agentic RAG và Documents. Tailwind CSS giúp xây dựng giao diện responsive cho cả desktop và mobile. Các component giao diện như Button, Card, toolbar, source selector, chat panel và evidence panel được thiết kế để người dùng thao tác nhanh với các workflow y tế.
+
+Giao diện Agentic RAG sử dụng bố cục ba vùng trên desktop: vùng chọn nguồn và tài liệu session, vùng hội thoại, vùng bằng chứng và trace. Trên mobile, các vùng này xếp theo chiều dọc để tránh tràn nội dung. Cách thiết kế này giúp hệ thống có thể sử dụng được trong môi trường làm việc thực tế, nơi người dùng có thể truy cập bằng laptop hoặc điện thoại.
+
+\section{Kết chương}
+\label{section:3.6}
+
+Chương 3 đã trình bày các nền tảng lý thuyết và công nghệ cốt lõi của đồ án. Đối với STT, chương đã phân tích lý do lựa chọn PhoWhisper, cách fine-tune miền y tế và vai trò của shallow fusion với mô hình ngôn ngữ y tế. Đối với truy xuất tri thức, chương đã trình bày RAG, parent-child chunking, Agentic RAG và cơ chế kiểm soát an toàn. Ngoài ra, chương cũng giới thiệu các công nghệ backend và frontend được sử dụng để xây dựng sản phẩm. Những nội dung này là nền tảng cho Chương 4, trong đó báo cáo mô tả thiết kế kiến trúc, triển khai và kiểm thử hệ thống.
+
+\end{document}

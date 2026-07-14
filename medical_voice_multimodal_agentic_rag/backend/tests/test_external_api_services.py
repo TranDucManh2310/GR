@@ -1,6 +1,7 @@
 from pathlib import Path
 import asyncio
 import sys
+from types import SimpleNamespace
 import unittest
 
 import httpx
@@ -94,6 +95,27 @@ class _FakeAzureDocumentClient:
         )
 
 
+class _FakeOpenAIResponses:
+    def __init__(self):
+        self.last_create = None
+
+    async def parse(self, **kwargs):
+        return SimpleNamespace(
+            output_parsed=SimpleNamespace(
+                entities=[SimpleNamespace(text="Nguyễn Văn An", category="PERSON")]
+            )
+        )
+
+    async def create(self, **kwargs):
+        self.last_create = kwargs
+        return SimpleNamespace(output_text="Hướng dẫn dùng thuốc theo đơn của bác sĩ.")
+
+
+class _FakeOpenAIClient:
+    def __init__(self):
+        self.responses = _FakeOpenAIResponses()
+
+
 class _FlaggingSafetyService(SafetyTriageService):
     async def _moderate_openai(self, text: str) -> ExternalSafetyResult:
         return ExternalSafetyResult(flagged=True, categories=["self-harm/intent"])
@@ -109,6 +131,8 @@ class ExternalAPIServicesTest(unittest.TestCase):
             "safety_moderation_model": settings.safety_moderation_model,
             "phi_provider": settings.phi_provider,
             "document_ai_provider": settings.document_ai_provider,
+            "openai_phi_model": settings.openai_phi_model,
+            "openai_document_model": settings.openai_document_model,
             "aws_access_key_id": settings.aws_access_key_id,
             "aws_secret_access_key": settings.aws_secret_access_key,
             "aws_region": settings.aws_region,
@@ -126,6 +150,8 @@ class ExternalAPIServicesTest(unittest.TestCase):
         settings.safety_moderation_model = "test-moderation"
         settings.phi_provider = "aws_comprehend_medical"
         settings.document_ai_provider = "aws_textract"
+        settings.openai_phi_model = "test-openai-phi"
+        settings.openai_document_model = "test-openai-document"
         settings.aws_access_key_id = "test-aws-key"
         settings.aws_secret_access_key = "test-aws-secret"
         settings.aws_region = "us-east-1"
@@ -153,6 +179,22 @@ class ExternalAPIServicesTest(unittest.TestCase):
         self.assertIn("[REDACTED_EMAIL]", redacted)
         self.assertTrue(any("AWS Comprehend Medical" in warning for warning in warnings))
 
+    def test_phi_filter_uses_openai_structured_output_and_regex_layer(self):
+        settings = get_settings()
+        settings.phi_provider = "openai"
+        service = PhiFilterService(client_factory=lambda: _FakeOpenAIClient())
+
+        redacted, warnings = asyncio.run(
+            service.redact_for_ingest(
+                "Bệnh nhân Nguyễn Văn An, email an@example.com, CCCD: 001234567890"
+            )
+        )
+
+        self.assertIn("[REDACTED_PERSON]", redacted)
+        self.assertIn("[REDACTED_EMAIL]", redacted)
+        self.assertIn("[REDACTED_NATIONAL_ID]", redacted)
+        self.assertTrue(any("OpenAI" in warning for warning in warnings))
+
     def test_document_ai_uses_aws_textract_for_lines(self):
         service = DocumentAIService(client_factory=lambda: _FakeTextract())
 
@@ -161,6 +203,33 @@ class ExternalAPIServicesTest(unittest.TestCase):
         self.assertIn("Patient education sheet", text)
         self.assertIn("Take medication only as prescribed.", text)
         self.assertTrue(any("AWS Textract" in warning for warning in warnings))
+
+    def test_document_ai_uses_openai_responses_for_image_ocr(self):
+        settings = get_settings()
+        settings.document_ai_provider = "openai"
+        client = _FakeOpenAIClient()
+        service = DocumentAIService(client_factory=lambda: client)
+
+        text, warnings = asyncio.run(service.extract_text(b"image-bytes", "don-thuoc.png"))
+
+        self.assertIn("Hướng dẫn dùng thuốc", text)
+        content = client.responses.last_create["input"][0]["content"]
+        self.assertEqual(content[1]["type"], "input_image")
+        self.assertTrue(content[1]["image_url"].startswith("data:image/png;base64,"))
+        self.assertTrue(any("OpenAI" in warning for warning in warnings))
+
+    def test_document_ai_uses_openai_file_input_for_pdf(self):
+        settings = get_settings()
+        settings.document_ai_provider = "openai"
+        client = _FakeOpenAIClient()
+        service = DocumentAIService(client_factory=lambda: client)
+
+        asyncio.run(service.extract_text(b"%PDF-test", "scan.pdf"))
+
+        content = client.responses.last_create["input"][0]["content"]
+        self.assertEqual(content[1]["type"], "input_file")
+        self.assertEqual(content[1]["detail"], "high")
+        self.assertTrue(content[1]["file_data"].startswith("data:application/pdf;base64,"))
 
     def test_phi_filter_uses_azure_language_and_vietnamese_regex_layer(self):
         settings = get_settings()

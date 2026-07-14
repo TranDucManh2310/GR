@@ -1,9 +1,18 @@
 import asyncio
+import base64
 from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import httpx
+from openai import AsyncOpenAI
+
+try:
+    from PIL import Image, ImageOps
+except Exception:  # pragma: no cover - required in production, guarded for diagnostics
+    Image = None
+    ImageOps = None
 
 from app.config import get_settings
 from app.services.service_errors import ServiceConfigurationError
@@ -38,6 +47,13 @@ class DocumentAIService:
         provider = self.provider()
         if provider in {"none", "off", "disabled", "local"}:
             return ["API_DOCUMENT_AI_PROVIDER_REQUIRED"] if self.settings.require_api_services else []
+        if provider in {"openai", "openai_document"}:
+            missing = []
+            if not self.settings.openai_api_key:
+                missing.append("OPENAI_API_KEY")
+            if not self.settings.openai_document_model:
+                missing.append("OPENAI_DOCUMENT_MODEL")
+            return missing
         if provider in {"azure_document_intelligence", "azure_document_ai", "azure_read"}:
             missing = []
             if not self.settings.azure_document_intelligence_endpoint:
@@ -65,6 +81,25 @@ class DocumentAIService:
         provider = self.provider()
         if provider in {"none", "off", "disabled", "local"}:
             return "", []
+        if provider in {"openai", "openai_document"}:
+            missing = self.missing_config()
+            if missing:
+                raise ServiceConfigurationError(f"Document AI provider is not configured. Missing: {', '.join(missing)}")
+            try:
+                text = await self._extract_openai(content, filename)
+            except ServiceConfigurationError:
+                raise
+            except Exception as exc:
+                if self.settings.require_api_services:
+                    raise ServiceConfigurationError(
+                        f"OpenAI document extraction request failed: {type(exc).__name__}"
+                    ) from exc
+                return "", [f"Document AI failed ({type(exc).__name__}); local parser fallback only."]
+            warning = (
+                f"Document AI provider: OpenAI/{self.settings.openai_document_model} "
+                f"extracted text from {Path(filename).suffix.lower() or 'upload'}."
+            )
+            return text, [warning] if text.strip() else ["Document AI provider returned no text."]
         if provider in {"azure_document_intelligence", "azure_document_ai", "azure_read"}:
             missing = self.missing_config()
             if missing:
@@ -101,6 +136,75 @@ class DocumentAIService:
             return text, [warning] if text.strip() else ["Document AI provider returned no text."]
 
         raise ServiceConfigurationError(f"Unsupported DOCUMENT_AI_PROVIDER: {self.settings.document_ai_provider}")
+
+    async def _extract_openai(self, content: bytes, filename: str) -> str:
+        client = self._openai_client()
+        mime_type = self._content_type(filename)
+        if mime_type.startswith("image/"):
+            image_data_url = self._openai_image_data_url(content, mime_type)
+            document_input = {
+                "type": "input_image",
+                "image_url": image_data_url,
+                "detail": "high",
+            }
+        else:
+            encoded = base64.b64encode(content).decode("ascii")
+            document_input = {
+                "type": "input_file",
+                "filename": Path(filename).name or "document.pdf",
+                "file_data": f"data:{mime_type};base64,{encoded}",
+            }
+            if mime_type == "application/pdf":
+                document_input["detail"] = "high"
+
+        response = await client.responses.create(
+            model=self.settings.openai_document_model,
+            input=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": (
+                                "Transcribe all readable text from this medical document in natural reading order. "
+                                "Preserve Vietnamese diacritics, headings, table rows, medication names, dosages, "
+                                "units, page markers, and identifiers exactly when visible. Do not summarize, "
+                                "translate, diagnose, infer missing text, or add commentary. Return plain text only."
+                            ),
+                        },
+                        document_input,
+                    ],
+                }
+            ],
+        )
+        text = str(getattr(response, "output_text", "") or "").strip()
+        if not text:
+            raise ServiceConfigurationError("OpenAI document extraction returned no text.")
+        return text
+
+    def _openai_client(self):
+        if self._client_factory is not None:
+            return self._client_factory()
+        kwargs: dict[str, str] = {"api_key": self.settings.openai_api_key}
+        if self.settings.openai_base_url:
+            kwargs["base_url"] = self.settings.openai_base_url
+        return AsyncOpenAI(**kwargs)
+
+    @staticmethod
+    def _openai_image_data_url(content: bytes, mime_type: str) -> str:
+        supported = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+        if mime_type not in supported:
+            if Image is None or ImageOps is None:
+                raise ServiceConfigurationError(
+                    f"Pillow is required to convert {mime_type} for OpenAI vision input."
+                )
+            image = ImageOps.exif_transpose(Image.open(BytesIO(content))).convert("RGB")
+            output = BytesIO()
+            image.save(output, format="PNG")
+            content = output.getvalue()
+            mime_type = "image/png"
+        encoded = base64.b64encode(content).decode("ascii")
+        return f"data:{mime_type};base64,{encoded}"
 
     async def _extract_azure_document_intelligence(self, content: bytes, filename: str) -> str:
         endpoint = self.settings.azure_document_intelligence_endpoint.rstrip("/")

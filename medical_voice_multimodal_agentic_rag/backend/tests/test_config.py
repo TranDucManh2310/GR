@@ -26,10 +26,11 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.openai_reasoning_effort, "high")
         self.assertEqual(settings.reranker_provider, "cohere")
         self.assertEqual(settings.reranker_model, "rerank-v4.0-pro")
-        self.assertEqual(settings.phi_provider, "azure_ai_language")
+        self.assertEqual(settings.phi_provider, "openai")
+        self.assertEqual(settings.openai_phi_model, "gpt-5.6")
         self.assertEqual(settings.phi_language, "vi")
-        self.assertEqual(settings.document_ai_provider, "azure_document_intelligence")
-        self.assertEqual(settings.azure_document_intelligence_model, "prebuilt-read")
+        self.assertEqual(settings.document_ai_provider, "openai")
+        self.assertEqual(settings.openai_document_model, "gpt-5.6")
 
 
 if __name__ == "__main__":

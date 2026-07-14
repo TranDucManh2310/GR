@@ -52,7 +52,8 @@ class Settings(BaseSettings):
     mistral_embedding_model: str = "mistral-embed"
     safety_provider: str = "openai_moderation"
     safety_moderation_model: str = "omni-moderation-latest"
-    phi_provider: str = "azure_ai_language"
+    phi_provider: str = "openai"
+    openai_phi_model: str = "gpt-5.6"
     phi_confidence_threshold: float = 0.75
     phi_language: str = "vi"
     azure_language_endpoint: str = ""
@@ -60,7 +61,8 @@ class Settings(BaseSettings):
     azure_language_api_version: str = "2025-11-01"
     azure_language_pii_domain: str = ""
     azure_language_timeout_seconds: int = 45
-    document_ai_provider: str = "azure_document_intelligence"
+    document_ai_provider: str = "openai"
+    openai_document_model: str = "gpt-5.6"
     azure_document_intelligence_endpoint: str = ""
     azure_document_intelligence_api_key: str = ""
     azure_document_intelligence_api_version: str = "2024-11-30"

@@ -1,0 +1,14 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\begin{center}
+    \Large{\textbf{ABSTRACT}}\\
+\end{center}
+\vspace{1cm}
+
+In the context where healthcare institutions increasingly need to process large amounts of audio data, clinical text, and professional guideline documents, Vietnamese medical-domain speech recognition has become a problem with both practical value and clear research challenges. Modern Vietnamese speech recognition models perform well on general-domain data; however, they still tend to make errors when handling drug names, laboratory tests, pathological terms, dosage units, and utterances containing Vietnamese–English code-switching. This project focuses on improving Vietnamese speech recognition models for the medical domain and deploying a multimodal chatbot integrated with standardized medical documents.
+
+The project builds a framework for improving the quality of medical-domain automatic speech recognition. The evaluation system does not rely only on WER and CER, but also includes clinically risk-oriented metrics, such as medical terminology errors, drug-name errors, and dosage–unit errors. In addition, the project implements an Agentic Retrieval-Augmented Generation system to exploit standardized medical documents from Vietnam’s healthcare sector. The agent is designed as a graph consisting of several steps: safety triage, query rewriting, retrieval tool invocation, parent-context retrieval, answer synthesis, and grounding verification. The main contributions of this project lie in the design of a domain-adapted ASR pipeline for Vietnamese medical speech, a clinical-error-oriented evaluation framework, and a transparent Agentic RAG architecture for supporting medical information retrieval.
+
+
+\end{document}

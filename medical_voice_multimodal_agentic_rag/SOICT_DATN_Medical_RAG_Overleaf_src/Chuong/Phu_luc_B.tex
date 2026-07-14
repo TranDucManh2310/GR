@@ -1,0 +1,151 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Phụ lục này bổ sung đặc tả chi tiết cho các use case quan trọng của hệ thống. Mỗi use case được mô tả theo cùng một cấu trúc để thuận tiện cho thiết kế, kiểm thử và đối chiếu với giao diện sản phẩm.
+
+\section{Use case UC-01: Thu âm và chuyển đổi giọng nói y tế}
+
+\begin{table}[H]
+    \centering
+    \caption{Đặc tả use case UC-01}
+    \label{table:uc-stt-recording}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.25\textwidth}Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Mục} & \textbf{Mô tả} \\
+        \midrule
+        Tác nhân chính & Người dùng lâm sàng, sinh viên y khoa, người nghiên cứu hoặc người vận hành hệ thống. \\
+        \rowcolor{TableStripe}
+        Mục tiêu & Chuyển đổi một đoạn âm thanh y tế tiếng Việt thành transcript có thể đọc, chỉnh sửa và dùng làm đầu vào cho truy vấn RAG. \\
+        Tiền điều kiện & Trình duyệt hỗ trợ microphone hoặc người dùng có file âm thanh hợp lệ; backend STT đang hoạt động; mô hình PhoWhisper hoặc cấu hình fallback đã sẵn sàng. \\
+        \rowcolor{TableStripe}
+        Kích hoạt & Người dùng mở trang Speech và chọn tùy chọn thu âm trực tiếp hoặc upload audio. \\
+        Luồng chính & Người dùng bấm Record; trình duyệt xin quyền microphone; người dùng nói nội dung y tế; người dùng dừng ghi âm; frontend tạo file audio tạm; người dùng bấm Transcribe; backend tiền xử lý âm thanh; mô hình STT sinh transcript; hệ thống chuẩn hóa văn bản và hiển thị kết quả. \\
+        \rowcolor{TableStripe}
+        Luồng thay thế & Nếu người dùng upload file, frontend bỏ qua bước ghi âm và gửi file trực tiếp tới backend; nếu người dùng muốn hỏi tiếp bằng RAG, transcript được chuyển sang vùng câu hỏi hoặc ngữ cảnh hội thoại. \\
+        Ngoại lệ & Người dùng từ chối quyền microphone; file âm thanh rỗng; định dạng không hỗ trợ; backend STT lỗi; mô hình trả về transcript có độ tin cậy thấp. \\
+        \rowcolor{TableStripe}
+        Hậu điều kiện & Transcript được lưu trong trạng thái phiên hiện tại; người dùng có thể sao chép, chỉnh sửa hoặc dùng transcript làm câu hỏi cho Agentic RAG. \\
+        Dữ liệu trao đổi & Audio blob hoặc file audio, mã phiên, transcript, confidence score, danh sách thực thể lâm sàng và metadata xử lý. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Use case UC-02: Upload tài liệu tạm và hỏi đáp trong phiên}
+
+\begin{table}[H]
+    \centering
+    \caption{Đặc tả use case UC-02}
+    \label{table:uc-session-doc}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.25\textwidth}Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Mục} & \textbf{Mô tả} \\
+        \midrule
+        Tác nhân chính & Người dùng muốn hỏi đáp trên tài liệu riêng trong một phiên làm việc. \\
+        \rowcolor{TableStripe}
+        Mục tiêu & Cho phép agent truy xuất tài liệu do người dùng upload tạm thời mà không đưa tài liệu đó vào corpus lâu dài. \\
+        Tiền điều kiện & Người dùng có file tài liệu có thể trích xuất text; phiên làm việc có conversation id; backend ingest tài liệu đang hoạt động. \\
+        \rowcolor{TableStripe}
+        Kích hoạt & Người dùng chọn file trong khu vực Session Documents ở giao diện Agentic RAG. \\
+        Luồng chính & Frontend gửi file và conversation id tới backend; backend trích xuất text; hệ thống chia chunk và gắn metadata session; tài liệu được lập chỉ mục tạm; frontend làm mới danh sách nguồn; người dùng chọn tài liệu vừa upload; agent truy xuất tài liệu và tạo câu trả lời có citations. \\
+        \rowcolor{TableStripe}
+        Luồng thay thế & Người dùng có thể upload nhiều tài liệu trong cùng một phiên; người dùng có thể kết hợp tài liệu tạm với corpus chung nếu cấu hình bộ lọc cho phép. \\
+        Ngoại lệ & File không có text; file vượt giới hạn dung lượng; lỗi đọc PDF; tài liệu trùng; index tạm chưa sẵn sàng; người dùng kết thúc phiên trước khi ingest hoàn tất. \\
+        \rowcolor{TableStripe}
+        Hậu điều kiện & Tài liệu xuất hiện trong danh sách nguồn của phiên hiện tại và có thể được dùng trong các câu hỏi tiếp theo. \\
+        Dữ liệu trao đổi & File tài liệu, conversation id, document id tạm, tên file, loại file, số chunk, trạng thái ingest và thông báo lỗi nếu có. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Use case UC-03: Đặt câu hỏi và rà soát bằng chứng}
+
+\begin{table}[H]
+    \centering
+    \caption{Đặc tả use case UC-03}
+    \label{table:uc-agentic-rag}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.25\textwidth}Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Mục} & \textbf{Mô tả} \\
+        \midrule
+        Tác nhân chính & Người dùng đặt câu hỏi y tế dựa trên transcript, tài liệu lâm sàng hoặc tài liệu upload trong phiên. \\
+        \rowcolor{TableStripe}
+        Mục tiêu & Sinh câu trả lời có căn cứ, có citations, có đánh giá mức độ grounding và có trace các bước xử lý của agent. \\
+        Tiền điều kiện & Có ít nhất một nguồn tài liệu khả dụng; backend RAG và mô hình sinh câu trả lời đang hoạt động. \\
+        \rowcolor{TableStripe}
+        Kích hoạt & Người dùng nhập câu hỏi hoặc gửi transcript đã nhận dạng từ module STT sang module RAG. \\
+        Luồng chính & Agent nhận câu hỏi; phân tích ý định và mức rủi ro; viết lại truy vấn; chọn bộ lọc tài liệu; truy xuất child chunks; lấy parent context; rerank bằng chứng; kiểm tra độ phù hợp; tổng hợp câu trả lời; trả về citations, confidence, grounding status và trace. \\
+        \rowcolor{TableStripe}
+        Luồng thay thế & Nếu không tìm thấy bằng chứng đủ mạnh, hệ thống trả lời rằng chưa đủ căn cứ; nếu câu hỏi thuộc nhóm rủi ro cao, agent bổ sung cảnh báo an toàn và khuyến nghị tham khảo nhân viên y tế. \\
+        Ngoại lệ & Không có tài liệu phù hợp; mô hình sinh lỗi; retrieval timeout; câu hỏi chứa dữ liệu nhạy cảm; câu hỏi yêu cầu chẩn đoán hoặc chỉ định điều trị vượt phạm vi hệ thống. \\
+        \rowcolor{TableStripe}
+        Hậu điều kiện & Người dùng nhận được câu trả lời kèm nguồn trích dẫn và có thể mở vùng Evidence hoặc Trace để kiểm tra quá trình xử lý. \\
+        Dữ liệu trao đổi & Query, conversation id, bộ lọc nguồn, retrieved chunks, citations, agent steps, câu trả lời cuối, trạng thái an toàn và cảnh báo. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Use case UC-04: Kết thúc phiên và xóa tài liệu tạm}
+
+\begin{table}[H]
+    \centering
+    \caption{Đặc tả use case UC-04}
+    \label{table:uc-end-session}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.25\textwidth}Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Mục} & \textbf{Mô tả} \\
+        \midrule
+        Tác nhân chính & Người dùng đang làm việc với một phiên có hoặc không có tài liệu tạm. \\
+        \rowcolor{TableStripe}
+        Mục tiêu & Kết thúc session, xóa tài liệu tạm và tạo phiên mới sạch để tránh lưu giữ dữ liệu không cần thiết. \\
+        Tiền điều kiện & Frontend có conversation id hiện tại; backend có endpoint kết thúc phiên; các tài liệu tạm được gắn metadata session. \\
+        \rowcolor{TableStripe}
+        Kích hoạt & Người dùng bấm End Session hoặc hệ thống gọi cleanup khi phiên hết hạn theo chính sách retention. \\
+        Luồng chính & Frontend gửi conversation id tới backend; backend tìm các document tạm thuộc session; xóa vector, metadata và file tạm; reset conversation memory; trả về số tài liệu đã xóa; frontend tạo conversation id mới và làm mới danh sách nguồn. \\
+        \rowcolor{TableStripe}
+        Luồng thay thế & Nếu phiên không có tài liệu tạm, backend chỉ reset trạng thái hội thoại và trả về kết quả cleanup bằng không. \\
+        Ngoại lệ & Backend không truy cập được vector store; một phần file tạm không xóa được; người dùng mất kết nối trước khi nhận phản hồi. \\
+        \rowcolor{TableStripe}
+        Hậu điều kiện & Tài liệu tạm không còn xuất hiện trong danh sách nguồn và không còn được agent truy xuất trong phiên mới. \\
+        Dữ liệu trao đổi & Conversation id, danh sách document id bị xóa, số chunk bị xóa, trạng thái cleanup và thông báo lỗi nếu có. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Use case UC-05: Quản trị nguồn tri thức lâu dài}
+
+\begin{table}[H]
+    \centering
+    \caption{Đặc tả use case UC-05}
+    \label{table:uc-admin-upload}
+    \small
+    \begin{tabularx}{\textwidth}{p{0.25\textwidth}Y}
+        \toprule
+        \rowcolor{TableHeader}
+        \textbf{Mục} & \textbf{Mô tả} \\
+        \midrule
+        Tác nhân chính & Quản trị viên hoặc người phụ trách tri thức y tế của hệ thống. \\
+        \rowcolor{TableStripe}
+        Mục tiêu & Upload guideline, tài liệu chuyên môn hoặc bộ câu hỏi chuẩn vào corpus lâu dài để mọi phiên có thể truy xuất. \\
+        Tiền điều kiện & Quản trị viên có admin token hợp lệ; tài liệu đã được kiểm duyệt; backend có quyền ghi vào kho lưu trữ lâu dài. \\
+        \rowcolor{TableStripe}
+        Kích hoạt & Quản trị viên mở trang Documents, nhập admin token và chọn file cần ingest. \\
+        Luồng chính & Frontend gửi file tới endpoint admin upload; backend xác thực token; trích xuất text; chia chunk; gắn metadata lâu dài; lập chỉ mục; cập nhật danh sách indexed sources; frontend hiển thị trạng thái thành công. \\
+        \rowcolor{TableStripe}
+        Luồng thay thế & Quản trị viên có thể cập nhật lại tài liệu bằng phiên bản mới; hệ thống có thể giữ metadata phiên bản để phục vụ truy vết. \\
+        Ngoại lệ & Token sai; tài liệu rỗng; lỗi trích xuất; tài liệu đã tồn tại; metadata thiếu; thao tác ingest bị gián đoạn. \\
+        \rowcolor{TableStripe}
+        Hậu điều kiện & Tài liệu trở thành nguồn tri thức lâu dài và xuất hiện trong danh sách nguồn được lập chỉ mục. \\
+        Dữ liệu trao đổi & Admin token, file tài liệu, document id, metadata, số chunk, trạng thái ingest, thời điểm cập nhật và thông tin phiên bản. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\end{document}
