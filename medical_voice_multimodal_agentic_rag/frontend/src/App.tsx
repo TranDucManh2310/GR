@@ -1058,7 +1058,6 @@ function SpeechPage({ state }: { state: AppState }) {
                   ["Normalized text", state.sttResult.normalized_text || "N/A"],
                   ["English text", state.sttResult.english_text || "N/A"],
                   ["Entities", stringifyValue(state.sttEntities)],
-                  ["Warnings", stringifyValue(state.sttResult.warnings)],
                 ].map(([label, value, featured]) => (
                   <article className={cn("rounded-lg border p-4", featured ? "border-blue-200 bg-blue-50" : "bg-surface")} key={String(label)}>
                     <span className="mb-2 block text-xs font-extrabold uppercase text-muted-foreground">{label}</span>
