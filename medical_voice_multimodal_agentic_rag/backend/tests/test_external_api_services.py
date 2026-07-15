@@ -16,6 +16,7 @@ from app.schemas import SafetyCategory
 from app.services.document_ai_service import DocumentAIService
 from app.services.phi_filter_service import PhiFilterService
 from app.services.safety_triage_service import ExternalSafetyResult, SafetyTriageService
+from app.services.service_errors import ServiceConfigurationError
 
 
 class _FakeComprehendMedical:
@@ -119,6 +120,31 @@ class _FakeOpenAIClient:
 class _FlaggingSafetyService(SafetyTriageService):
     async def _moderate_openai(self, text: str) -> ExternalSafetyResult:
         return ExternalSafetyResult(flagged=True, categories=["self-harm/intent"])
+
+
+class _FailingSafetyService(SafetyTriageService):
+    def __init__(self, error: Exception):
+        super().__init__()
+        self.error = error
+
+    async def _moderate_openai(self, text: str) -> ExternalSafetyResult:
+        raise self.error
+
+
+class RateLimitError(Exception):
+    def __init__(
+        self,
+        *,
+        code: str | None = None,
+        body: dict | None = None,
+        status_code: int = 429,
+        request_id: str | None = None,
+    ):
+        super().__init__("OpenAI request failed")
+        self.code = code
+        self.body = body
+        self.status_code = status_code
+        self.request_id = request_id
 
 
 class ExternalAPIServicesTest(unittest.TestCase):
@@ -265,6 +291,44 @@ class ExternalAPIServicesTest(unittest.TestCase):
         self.assertEqual(finding.category, SafetyCategory.emergency)
         self.assertFalse(finding.allow_retrieval)
         self.assertTrue(any(reason.startswith("external_safety:") for reason in finding.reasons))
+
+    def test_safety_provider_logs_insufficient_quota_details(self):
+        service = _FailingSafetyService(
+            RateLimitError(
+                code="insufficient_quota",
+                request_id="req_quota_123",
+            )
+        )
+
+        with self.assertLogs("app.services.safety_triage_service", level="ERROR") as captured:
+            with self.assertRaisesRegex(
+                ServiceConfigurationError,
+                r"code=insufficient_quota, status=429, request_id=req_quota_123",
+            ):
+                asyncio.run(service.assess("test input"))
+
+        log_output = "\n".join(captured.output)
+        self.assertIn("error_code=insufficient_quota", log_output)
+        self.assertIn("status_code=429", log_output)
+        self.assertIn("request_id=req_quota_123", log_output)
+        self.assertNotIn("test input", log_output)
+
+    def test_safety_provider_logs_nested_rate_limit_details(self):
+        service = _FailingSafetyService(
+            RateLimitError(
+                body={"error": {"type": "rate_limit_exceeded"}},
+                request_id="req_rate_456",
+            )
+        )
+
+        with self.assertLogs("app.services.safety_triage_service", level="ERROR") as captured:
+            with self.assertRaisesRegex(ServiceConfigurationError, r"code=rate_limit_exceeded"):
+                asyncio.run(service.assess("another test input"))
+
+        log_output = "\n".join(captured.output)
+        self.assertIn("error_code=rate_limit_exceeded", log_output)
+        self.assertIn("request_id=req_rate_456", log_output)
+        self.assertNotIn("another test input", log_output)
 
 
 if __name__ == "__main__":

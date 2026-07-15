@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -6,6 +7,9 @@ from app.config import get_settings
 from app.schemas import SafetyCategory, SafetyFinding
 from app.services.provider_clients import ProviderClients
 from app.services.service_errors import ServiceConfigurationError
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -59,8 +63,22 @@ class SafetyTriageService:
             except ServiceConfigurationError:
                 raise
             except Exception as exc:
+                error_code, status_code, request_id = self._openai_error_details(exc)
+                logger.error(
+                    "OpenAI moderation request failed: error_type=%s error_code=%s status_code=%s request_id=%s",
+                    type(exc).__name__,
+                    error_code,
+                    status_code if status_code is not None else "unknown",
+                    request_id or "unknown",
+                )
                 if self.settings.require_api_services:
-                    raise ServiceConfigurationError(f"OpenAI moderation request failed: {type(exc).__name__}") from exc
+                    raise ServiceConfigurationError(
+                        "OpenAI moderation request failed: "
+                        f"{type(exc).__name__} "
+                        f"(code={error_code}, "
+                        f"status={status_code if status_code is not None else 'unknown'}, "
+                        f"request_id={request_id or 'unknown'})"
+                    ) from exc
                 local.reasons.append(f"external_safety_failed:{type(exc).__name__}")
                 return local
             return self._merge_external(local, external)
@@ -121,3 +139,37 @@ class SafetyTriageService:
         if hasattr(value, "__dict__"):
             return dict(vars(value))
         return {}
+
+    def _openai_error_details(self, exc: Exception) -> tuple[str, int | None, str | None]:
+        body = getattr(exc, "body", None)
+        body_payload = body if isinstance(body, dict) else {}
+        nested_error = body_payload.get("error")
+        nested_payload = nested_error if isinstance(nested_error, dict) else {}
+
+        raw_code = (
+            getattr(exc, "code", None)
+            or nested_payload.get("code")
+            or body_payload.get("code")
+            or nested_payload.get("type")
+            or body_payload.get("type")
+        )
+        fallback_code = "rate_limit_unknown" if type(exc).__name__ == "RateLimitError" else "unknown"
+        error_code = self._safe_log_value(raw_code, fallback=fallback_code)
+
+        raw_status_code = getattr(exc, "status_code", None)
+        status_code = raw_status_code if isinstance(raw_status_code, int) else None
+
+        raw_request_id = getattr(exc, "request_id", None)
+        if not raw_request_id:
+            response = getattr(exc, "response", None)
+            headers = getattr(response, "headers", None)
+            if headers is not None and hasattr(headers, "get"):
+                raw_request_id = headers.get("x-request-id")
+        request_id = self._safe_log_value(raw_request_id) if raw_request_id else None
+        return error_code, status_code, request_id
+
+    def _safe_log_value(self, value: Any, fallback: str = "unknown") -> str:
+        if value is None:
+            return fallback
+        normalized = str(value).strip().replace("\r", "").replace("\n", "")
+        return normalized[:128] or fallback
