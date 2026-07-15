@@ -91,8 +91,9 @@ class ProviderClients:
             model=self.settings.stt_model,
             language=self.settings.default_stt_language,
             prompt=(
-                "Bối cảnh: hội thoại y tế tiếng Việt có thể lẫn thuật ngữ tiếng Anh. "
-                "Giữ chính xác tên thuốc, liều lượng, đơn vị, triệu chứng, xét nghiệm và chẩn đoán được nhắc tới."
+                "Ngữ cảnh y tế tiếng Việt, có thể lẫn thuật ngữ tiếng Anh. "
+                "Phiên âm nguyên văn theo đúng lời nói, không diễn giải, không thêm hay bớt từ. "
+                "Giữ chính xác tên thuốc (paracetamol, ibuprofen...), liều lượng, đơn vị, triệu chứng, xét nghiệm."
             ),
             response_format="json",
             temperature=0,
