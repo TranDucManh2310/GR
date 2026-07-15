@@ -3,7 +3,7 @@ from functools import cached_property
 
 from app.config import get_settings
 from app.schemas import EvidenceStatus, GroundingCheck
-from app.services.llm_service import LLMService
+from app.services.llm_service import LLMService, extract_message_text
 from app.services.service_errors import ServiceConfigurationError
 
 try:
@@ -74,7 +74,7 @@ CÂU TRẢ LỜI:
 """
         try:
             response = llm.invoke(prompt)
-            raw = response.content if hasattr(response, "content") else str(response)
+            raw = extract_message_text(response)
             data = json.loads(self._extract_json(raw))
             return GroundingCheck(
                 status=EvidenceStatus(data.get("status", EvidenceStatus.insufficient_evidence.value)),

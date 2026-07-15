@@ -2,7 +2,7 @@ from app.agents.guardrails import classify_clinical_intent
 from app.agents.state import MedicalAgentState
 from app.schemas import Citation, EvidenceStatus, QueryRewrite
 from app.services.grounding_service import GroundingService
-from app.services.llm_service import LLMService
+from app.services.llm_service import LLMService, extract_message_text
 from app.services.medical_text_normalizer import MedicalTextNormalizer
 from app.services.runtime_services import retrieval_service
 from app.services.safety_triage_service import SafetyTriageService
@@ -161,7 +161,7 @@ async def summarize_history_node(state: MedicalAgentState) -> dict:
             SystemMessage(content=get_rolling_summary_prompt()),
             HumanMessage(content=prompt),
         ])
-        updated = (response.content or "").strip()
+        updated = extract_message_text(response).strip()
     except Exception as exc:  # pragma: no cover - network/LLM failure path
         return {
             "conversation_summary": prior_summary,
@@ -371,7 +371,7 @@ async def llm_fallback_response_node(state: MedicalAgentState, llm) -> dict:
     ])
     return {
         "messages": [response],
-        "answer": response.content,
+        "answer": extract_message_text(response).strip(),
         "trace": {**state.get("trace", {}), "answer_mode": "llm_fallback_response"},
     }
 
@@ -583,7 +583,7 @@ async def _synthesize_grounded_answer(llm, state: MedicalAgentState, contexts: l
         SystemMessage(content=get_medical_answer_synthesis_prompt()),
         HumanMessage(content=prompt),
     ])
-    return (response.content or "").strip() or "Tôi chưa tổng hợp được câu trả lời từ bằng chứng đã truy xuất."
+    return extract_message_text(response).strip() or "Tôi chưa tổng hợp được câu trả lời từ bằng chứng đã truy xuất."
 
 
 async def verify_grounding_node(state: MedicalAgentState) -> dict:

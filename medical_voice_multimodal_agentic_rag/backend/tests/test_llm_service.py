@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -9,7 +10,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.config import get_settings
-from app.services.llm_service import LLMService
+from app.services.llm_service import LLMService, extract_message_text
 
 
 class _FakeChatOpenAI:
@@ -46,8 +47,22 @@ class LLMServiceTest(unittest.TestCase):
         self.assertEqual(model.kwargs["model"], "gpt-5.5")
         self.assertEqual(model.kwargs["reasoning_effort"], "high")
         self.assertTrue(model.kwargs["use_responses_api"])
-        self.assertEqual(model.kwargs["output_version"], "v0")
+        self.assertEqual(model.kwargs["output_version"], "responses/v1")
         self.assertIsNone(model.kwargs["temperature"])
+
+    def test_extract_message_text_handles_responses_api_content_blocks(self):
+        message = SimpleNamespace(
+            content=[
+                {"type": "reasoning", "summary": []},
+                {"type": "text", "text": "Bạn nên uống đủ nước."},
+                {"type": "text", "text": "Đi khám nếu khó thở."},
+            ]
+        )
+
+        self.assertEqual(
+            extract_message_text(message),
+            "Bạn nên uống đủ nước.\nĐi khám nếu khó thở.",
+        )
 
 
 if __name__ == "__main__":

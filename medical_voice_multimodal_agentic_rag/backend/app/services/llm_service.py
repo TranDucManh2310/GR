@@ -1,3 +1,5 @@
+from typing import Any
+
 from app.config import get_settings
 
 try:
@@ -20,6 +22,37 @@ try:
 except Exception:  # pragma: no cover - required base dependency in production
     AzureChatOpenAI = None
     ChatOpenAI = None
+
+
+def extract_message_text(message: Any) -> str:
+    """Return text from both legacy messages and Responses API content blocks."""
+    text = getattr(message, "text", None)
+    if callable(text):
+        try:
+            text = text()
+        except TypeError:
+            text = None
+    if isinstance(text, str):
+        return text
+
+    content = getattr(message, "content", message)
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return "" if content is None else str(content)
+
+    parts: list[str] = []
+    for block in content:
+        if isinstance(block, str):
+            parts.append(block)
+            continue
+        if isinstance(block, dict):
+            block_text = block.get("text")
+        else:
+            block_text = getattr(block, "text", None)
+        if isinstance(block_text, str):
+            parts.append(block_text)
+    return "\n".join(parts)
 
 
 class LLMService:
@@ -62,9 +95,9 @@ class LLMService:
                 # on /v1/chat/completions. The Responses API supports both and
                 # LangChain translates reasoning_effort to reasoning.effort.
                 use_responses_api=True,
-                # Preserve the legacy string AIMessage.content shape expected by
-                # the existing graph nodes while using the Responses API.
-                output_version="v0",
+                # Use LangChain's normalized Responses API content blocks. All
+                # consumers extract text through extract_message_text().
+                output_version="responses/v1",
                 # gpt-5.x / o-series reasoning models reject a non-default
                 # temperature, so omit it entirely for them regardless of
                 # whether reasoning_effort is set. This keeps the call valid
