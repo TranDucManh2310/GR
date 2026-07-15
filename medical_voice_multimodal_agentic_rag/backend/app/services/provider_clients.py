@@ -90,10 +90,6 @@ class ProviderClients:
             file=(filename, audio_bytes),
             model=self.settings.stt_model,
             language=self.settings.default_stt_language,
-            prompt=(
-                "paracetamol, ibuprofen, amoxicillin, đau đầu, sốt, ho, huyết áp, tiểu đường, "
-                "liều lượng, mg, ml, triệu chứng, xét nghiệm, chẩn đoán, đơn thuốc."
-            ),
             response_format="json",
             temperature=0,
         )
