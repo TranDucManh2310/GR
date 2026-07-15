@@ -34,6 +34,13 @@ class ProviderClients:
             return {"max_completion_tokens": max_tokens}
         return {"max_tokens": max_tokens}
 
+    def _openai_temperature_param(self, model: str, temperature: float = 0) -> dict[str, float]:
+        # gpt-5.x and o-series reasoning models only support the default temperature (1).
+        normalized = model.lower()
+        if normalized.startswith("gpt-5") or normalized.startswith("o"):
+            return {}
+        return {"temperature": temperature}
+
     def azure_openai_client(self) -> AsyncAzureOpenAI:
         return AsyncAzureOpenAI(
             api_key=self.require(self.settings.azure_openai_api_key, "AZURE_OPENAI_API_KEY"),
@@ -186,7 +193,7 @@ class ProviderClients:
                     "content": f"Source language: {source_language or 'auto'}\nMedical transcript:\n{text}",
                 },
             ],
-            temperature=0,
+            **self._openai_temperature_param(self.settings.translation_model),
         )
         return (response.choices[0].message.content or "").strip(), [
             f"Translation provider: OpenAI/{self.settings.translation_model}"
@@ -252,7 +259,7 @@ class ProviderClients:
                     ],
                 },
             ],
-            temperature=0,
+            **self._openai_temperature_param(self.settings.vision_model),
             **self._openai_completion_limit_param(self.settings.vision_model, 1200),
         )
         return (response.choices[0].message.content or "").strip()

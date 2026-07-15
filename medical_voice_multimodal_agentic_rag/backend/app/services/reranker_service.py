@@ -180,7 +180,7 @@ class NeuralRerankerService:
                     "content": f"Query:\n{query}\n\nCandidates:\n{candidate_block}",
                 },
             ],
-            temperature=0,
+            **self._openai_temperature_param(self.settings.openai_rerank_model),
             **self._openai_completion_limit_param(self.settings.openai_rerank_model, 1200),
         )
         raw = response.choices[0].message.content or "{}"
@@ -274,6 +274,13 @@ class NeuralRerankerService:
         if normalized.startswith("gpt-5") or normalized.startswith("o"):
             return {"max_completion_tokens": max_tokens}
         return {"max_tokens": max_tokens}
+
+    def _openai_temperature_param(self, model: str, temperature: float = 0) -> dict[str, float]:
+        # gpt-5.x and o-series reasoning models only support the default temperature (1).
+        normalized = model.lower()
+        if normalized.startswith("gpt-5") or normalized.startswith("o"):
+            return {}
+        return {"temperature": temperature}
 
     def _document_text(self, candidate: dict[str, Any]) -> str:
         parts = [
