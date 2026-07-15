@@ -109,6 +109,9 @@ def _provider_error_detail(exc: Exception) -> str:
         return "AI provider rate limit reached. Please retry in a moment."
     if "invalid api key" in text or "incorrect api key" in text or "invalid_api_key" in text or " 401" in text:
         return "AI provider rejected the API key. Verify OPENAI_API_KEY in backend/.env."
+    detail = str(exc).strip()
+    if detail:
+        return f"Upstream AI provider request failed ({type(exc).__name__}): {detail[:600]}"
     return f"Upstream AI provider request failed ({type(exc).__name__}). Check backend logs and provider configuration."
 
 

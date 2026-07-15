@@ -50,17 +50,19 @@ class LLMService:
         if provider == "openai":
             if not self.settings.openai_api_key or ChatOpenAI is None:
                 return None
-            reasoning_effort = None
-            if self.settings.chat_model.lower().startswith(("gpt-5", "o")):
-                reasoning_effort = self.settings.openai_reasoning_effort.strip() or None
+            is_reasoning_model = self.settings.chat_model.lower().startswith(("gpt-5", "o"))
+            reasoning_effort = (
+                (self.settings.openai_reasoning_effort.strip() or None) if is_reasoning_model else None
+            )
             return ChatOpenAI(
                 model=self.settings.chat_model,
                 api_key=self.settings.openai_api_key,
                 base_url=self.settings.openai_base_url or None,
-                # GPT-5 reasoning controls take precedence over sampling
-                # temperature. Keeping temperature unset avoids incompatible
-                # parameter combinations on reasoning-capable models.
-                temperature=None if reasoning_effort else temperature,
+                # gpt-5.x / o-series reasoning models reject a non-default
+                # temperature, so omit it entirely for them regardless of
+                # whether reasoning_effort is set. This keeps the call valid
+                # even when OPENAI_REASONING_EFFORT is turned off.
+                temperature=None if is_reasoning_model else temperature,
                 reasoning_effort=reasoning_effort,
             )
         if provider == "azure_openai":
