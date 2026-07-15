@@ -58,6 +58,13 @@ class LLMService:
                 model=self.settings.chat_model,
                 api_key=self.settings.openai_api_key,
                 base_url=self.settings.openai_base_url or None,
+                # GPT-5.5 rejects reasoning_effort together with function tools
+                # on /v1/chat/completions. The Responses API supports both and
+                # LangChain translates reasoning_effort to reasoning.effort.
+                use_responses_api=True,
+                # Preserve the legacy string AIMessage.content shape expected by
+                # the existing graph nodes while using the Responses API.
+                output_version="v0",
                 # gpt-5.x / o-series reasoning models reject a non-default
                 # temperature, so omit it entirely for them regardless of
                 # whether reasoning_effort is set. This keeps the call valid
