@@ -360,6 +360,10 @@ class MedicalLexicalIndexService:
         return dict(index.get("stats") or {})
 
     def list_documents(self) -> list[dict[str, Any]]:
+        # In managed Qdrant mode the container has no persisted local index
+        # (ephemeral filesystem), so source the document list from Qdrant.
+        if self.settings.retrieval_backend.lower().strip() == "qdrant_hybrid":
+            return self._qdrant_service.list_documents()
         return list(self.load_or_build()["documents"].values())
 
     def get_document(self, document_id: str) -> dict[str, Any] | None:

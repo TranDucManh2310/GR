@@ -170,6 +170,51 @@ class QdrantHybridService:
                 break
         return results
 
+    def list_documents(self, scan_limit: int = 20000) -> list[dict[str, Any]]:
+        """List distinct source documents currently stored in the Qdrant collection.
+
+        Reads directly from Qdrant so the document list survives ephemeral
+        filesystems (e.g. Railway) where no local index file is persisted.
+        Returns an empty list on any failure instead of raising.
+        """
+        if not self.available() or self._validate_api_service_config():
+            return []
+        try:
+            client = self._get_client()
+            collection_name = self.settings.qdrant_collection
+            if not client.collection_exists(collection_name):
+                return []
+            documents: dict[str, dict[str, Any]] = {}
+            next_offset = None
+            scanned = 0
+            while scanned < scan_limit:
+                points, next_offset = client.scroll(
+                    collection_name=collection_name,
+                    with_payload=True,
+                    with_vectors=False,
+                    limit=256,
+                    offset=next_offset,
+                )
+                if not points:
+                    break
+                for point in points:
+                    payload = point.payload or {}
+                    metadata = payload.get("metadata", payload)
+                    source = metadata.get("source") or "unknown"
+                    document_id = str(metadata.get("document_id") or source)
+                    if document_id not in documents:
+                        documents[document_id] = {
+                            "id": document_id,
+                            "source": source,
+                            "source_type": metadata.get("source_type", "unknown"),
+                        }
+                scanned += len(points)
+                if next_offset is None:
+                    break
+            return list(documents.values())
+        except Exception:
+            return []
+
     def _get_client(self):
         if self._client is not None:
             return self._client
