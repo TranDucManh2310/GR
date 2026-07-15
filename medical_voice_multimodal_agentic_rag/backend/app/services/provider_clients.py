@@ -91,9 +91,8 @@ class ProviderClients:
             model=self.settings.stt_model,
             language=self.settings.default_stt_language,
             prompt=(
-                "Ngữ cảnh y tế tiếng Việt, có thể lẫn thuật ngữ tiếng Anh. "
-                "Phiên âm nguyên văn theo đúng lời nói, không diễn giải, không thêm hay bớt từ. "
-                "Giữ chính xác tên thuốc (paracetamol, ibuprofen...), liều lượng, đơn vị, triệu chứng, xét nghiệm."
+                "paracetamol, ibuprofen, amoxicillin, đau đầu, sốt, ho, huyết áp, tiểu đường, "
+                "liều lượng, mg, ml, triệu chứng, xét nghiệm, chẩn đoán, đơn thuốc."
             ),
             response_format="json",
             temperature=0,

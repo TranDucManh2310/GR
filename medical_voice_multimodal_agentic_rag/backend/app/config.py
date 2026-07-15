@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     llm_provider: str = "openai"
     vision_model: str = "gpt-5.6"
     vision_provider: str = "openai"
-    stt_model: str = "gpt-4o-transcribe"
+    stt_model: str = "whisper-1"
     stt_provider: str = "openai"
     translation_model: str = "gpt-5.6"
     translation_provider: str = "openai"
