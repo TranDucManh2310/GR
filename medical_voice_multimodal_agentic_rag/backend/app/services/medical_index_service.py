@@ -3,10 +3,12 @@ import json
 import math
 import os
 import re
+import tempfile
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from app.config import get_settings
@@ -119,6 +121,7 @@ class MedicalLexicalIndexService:
         self.max_pubmedqa = max_pubmedqa
         self.max_vietmed_segments = max_vietmed_segments
         self._index: dict[str, Any] | None = None
+        self._index_lock = RLock()
         self._dense_model = None
         self._qdrant_service = QdrantHybridService(project_root=self.project_root)
 
@@ -442,46 +445,55 @@ class MedicalLexicalIndexService:
         return stats
 
     def rebuild(self) -> dict[str, Any]:
-        index = self._empty_index()
-        for document in self._seed_documents():
-            for parent in self._make_parent_chunks(**document):
-                index["parent_chunks"][parent["id"]] = parent
-            index["documents"][document["document_id"]] = {
-                "id": document["document_id"],
-                "source": document["source"],
-                "source_type": document["source_type"],
-                "parent_count": len(
-                    [
-                        parent
-                        for parent in index["parent_chunks"].values()
-                        if parent["document_id"] == document["document_id"]
-                    ]
-                ),
-                "metadata": document.get("metadata", {}),
-            }
-        self._refresh_child_index(index)
-        self._save(index)
-        self._index = index
-        return index["stats"]
+        with self._index_lock:
+            index = self._empty_index()
+            for document in self._seed_documents():
+                for parent in self._make_parent_chunks(**document):
+                    index["parent_chunks"][parent["id"]] = parent
+                index["documents"][document["document_id"]] = {
+                    "id": document["document_id"],
+                    "source": document["source"],
+                    "source_type": document["source_type"],
+                    "parent_count": len(
+                        [
+                            parent
+                            for parent in index["parent_chunks"].values()
+                            if parent["document_id"] == document["document_id"]
+                        ]
+                    ),
+                    "metadata": document.get("metadata", {}),
+                }
+            self._refresh_child_index(index)
+            self._save(index)
+            self._index = index
+            return index["stats"]
 
     def load_or_build(self) -> dict[str, Any]:
-        if self._index is not None:
+        with self._index_lock:
+            if self._index is not None:
+                return self._index
+            if self.index_path.exists():
+                with self.index_path.open("r", encoding="utf-8") as handle:
+                    loaded = json.load(handle)
+                required_keys = {
+                    "documents",
+                    "parent_chunks",
+                    "child_chunks",
+                    "child_chunks_by_id",
+                    "document_frequency",
+                    "stats",
+                }
+                if (
+                    loaded.get("version") == self.INDEX_VERSION
+                    and required_keys.issubset(loaded.keys())
+                    and isinstance(loaded.get("stats"), dict)
+                ):
+                    self._index = loaded
+                    return loaded
+            self.rebuild()
+            if self._index is None:
+                self._index = self._empty_index()
             return self._index
-        if self.index_path.exists():
-            with self.index_path.open("r", encoding="utf-8") as handle:
-                loaded = json.load(handle)
-            required_keys = {"documents", "parent_chunks", "child_chunks", "child_chunks_by_id", "document_frequency", "stats"}
-            if (
-                loaded.get("version") == self.INDEX_VERSION
-                and required_keys.issubset(loaded.keys())
-                and isinstance(loaded.get("stats"), dict)
-            ):
-                self._index = loaded
-                return loaded
-        self.rebuild()
-        if self._index is None:
-            self._index = self._empty_index()
-        return self._index
 
     def _seed_documents(self) -> list[dict[str, Any]]:
         documents: list[dict[str, Any]] = []
@@ -1200,8 +1212,14 @@ class MedicalLexicalIndexService:
     ) -> list[dict[str, Any]]:
         status = index.get("stats", {}).get("qdrant_status")
         if status != "ready":
-            self._refresh_qdrant_index(index)
-            self._save(index)
+            with self._index_lock:
+                # ToolNode may execute multiple retrieval tools concurrently.
+                # Recheck after taking the lock so only one call refreshes and
+                # persists the shared index.
+                status = index.get("stats", {}).get("qdrant_status")
+                if status != "ready":
+                    self._refresh_qdrant_index(index)
+                    self._save(index)
         results = self._qdrant_service.search(query=query, source_filter=source_filter, limit=limit)
         if not results:
             return []
@@ -1323,13 +1341,28 @@ class MedicalLexicalIndexService:
         }
 
     def _save(self, index: dict[str, Any]) -> None:
-        self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = self.index_path.with_suffix(f"{self.index_path.suffix}.tmp")
-        with temporary_path.open("w", encoding="utf-8") as handle:
-            json.dump(index, handle, ensure_ascii=False, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary_path.replace(self.index_path)
+        with self._index_lock:
+            self.index_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary_path: Path | None = None
+            try:
+                # A unique file prevents concurrent workers or rolling Railway
+                # deployments from replacing the same shared `.tmp` path.
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=self.index_path.parent,
+                    prefix=f".{self.index_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as handle:
+                    temporary_path = Path(handle.name)
+                    json.dump(index, handle, ensure_ascii=False, indent=2)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary_path, self.index_path)
+            finally:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
 
     def _tokens(self, text: str) -> list[str]:
         # Diacritic-folded Vietnamese tokenization so "tăng huyết áp" and the

@@ -100,6 +100,11 @@ def _provider_error_detail(exc: Exception) -> str:
     the browser reports as a generic "Failed to fetch".
     """
     text = str(exc).lower()
+    if isinstance(exc, FileNotFoundError) and "medical_lexical_index" in text:
+        return (
+            "Medical retrieval index storage failed. "
+            "Retry once; if it persists, verify the Railway volume mounted at /storage."
+        )
     if "insufficient_quota" in text or "exceeded your current quota" in text:
         return (
             "AI provider quota exhausted (HTTP 429 insufficient_quota). "

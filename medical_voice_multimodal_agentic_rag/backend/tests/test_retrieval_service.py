@@ -1,12 +1,18 @@
+from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import sys
+import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.services.medical_index_service import MedicalLexicalIndexService
 from app.services.retrieval_service import RetrievalService
 from app.services.vietnamese import tokenize
 
@@ -122,6 +128,45 @@ class RetrievalServiceTest(unittest.TestCase):
 
         self.assertIsNotNone(result["matched_context"])
         self.assertEqual(result["matched_context"]["source"], "Stroke Guideline")
+
+    def test_concurrent_index_saves_use_distinct_atomic_temp_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            index_path = Path(directory) / "medical_lexical_index.json"
+            first_service = MedicalLexicalIndexService(index_path=index_path)
+            second_service = MedicalLexicalIndexService(index_path=index_path)
+            first_index = first_service._empty_index()
+            second_index = second_service._empty_index()
+            first_index["stats"] = {"writer": "first"}
+            second_index["stats"] = {"writer": "second"}
+
+            barrier = threading.Barrier(2)
+            source_paths: list[Path] = []
+            source_paths_lock = threading.Lock()
+            real_replace = __import__("os").replace
+
+            def synchronized_replace(source, destination):
+                with source_paths_lock:
+                    source_paths.append(Path(source))
+                barrier.wait(timeout=5)
+                real_replace(source, destination)
+
+            with patch(
+                "app.services.medical_index_service.os.replace",
+                side_effect=synchronized_replace,
+            ):
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    futures = [
+                        executor.submit(first_service._save, first_index),
+                        executor.submit(second_service._save, second_index),
+                    ]
+                    for future in futures:
+                        future.result(timeout=10)
+
+            self.assertEqual(len(source_paths), 2)
+            self.assertEqual(len(set(source_paths)), 2)
+            saved = json.loads(index_path.read_text(encoding="utf-8"))
+            self.assertIn(saved["stats"]["writer"], {"first", "second"})
+            self.assertEqual(list(Path(directory).glob("*.tmp")), [])
 
 
 if __name__ == "__main__":
